@@ -1,0 +1,61 @@
+import { useState } from 'react'
+import { api } from '../api'
+
+export default function AnswerKeyEditor({ quiz, questions, onCancel, onPublished }) {
+  const [choices, setChoices] = useState(() => Object.fromEntries(
+    questions.map(({ id, correctIndex }) => [id, correctIndex]),
+  ))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function publish(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      const answerKey = questions.map(({ id }) => ({ questionId: id, correctIndex: choices[id] }))
+      const { gradedCount } = await api('/results/' + quiz.id + '/grades', {
+        method: 'PUT', auth: true, body: { answerKey },
+      })
+      onPublished(gradedCount)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="answer-key" onSubmit={publish}>
+      <h3>Evaluate and grade</h3>
+      <p>Choose one correct option per question. Publishing grades recalculates all submitted attempts for this quiz.</p>
+      <p>{quiz.mode === 'exam'
+        ? 'Wait for all students to submit. Publishing closes the current join code.'
+        : 'Finish the live session before publishing.'}</p>
+      {questions.map((question, position) => (
+        <fieldset key={question.id} disabled={saving}>
+          <legend>{position + 1}. {question.text}</legend>
+          {question.options.map((option, index) => (
+            <label className="key-option" key={index}>
+              <input
+                type="radio"
+                name={'correct-' + question.id}
+                checked={choices[question.id] === index}
+                onChange={() => setChoices((current) => ({ ...current, [question.id]: index }))}
+                required
+              />
+              <span>{String.fromCharCode(65 + index)}. {option}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="toolbar">
+        <button className="small" type="submit" disabled={saving}>
+          {saving ? 'Publishing...' : 'Publish grades'}
+        </button>
+        <button className="small secondary" type="button" onClick={onCancel} disabled={saving}>Cancel</button>
+      </div>
+    </form>
+  )
+}

@@ -1,0 +1,197 @@
+.join-card.results {
+  max-width: 900px;
+  text-align: left;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.stat {
+  background: #eef0ff;
+  border-radius: 10px;
+  padding: 14px;
+  text-align: center;
+}
+
+.stat-number {
+  font-size: 24px;
+  font-weight: bold;
+  color: #3b3b98;
+}
+
+.stat-label {
+  font-size: 13px;
+  color: #666;
+  margin-top: 4px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.results-table th,
+.results-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #eee;
+  text-align: left;
+}
+
+.results-table th {
+  color: #3b3b98;
+  background: #f7f8ff;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.badge.submitted {
+  background: #e3f6e8;
+  color: #1c7c3a;
+}
+
+.badge.time-up {
+  background: #eef0ff;
+  color: #3b3b98;
+}
+
+.badge.auto-submitted {
+  background: #fde8ea;
+  color: #c1121f;
+}
+
+.badge.in-progress {
+  background: #fff4e5;
+  color: #9a5b00;
+}
+
+.analysis-row {
+  display: grid;
+  grid-template-columns: 1fr 140px 110px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.bar {
+  background: #eee;
+  border-radius: 6px;
+  height: 10px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  background: #5b5bd6;
+  height: 100%;
+}
+
+.analysis-percent {
+  color: #666;
+  text-align: right;
+}
+
+@media (max-width: 600px) {
+  .analysis-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .analysis-percent {
+    text-align: left;
+  }
+}
+.answer-key {
+  margin: 20px 0;
+}
+
+.answer-key fieldset,
+.answer-review > li {
+  padding: 12px 14px;
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.answer-key fieldset {
+  min-inline-size: 0;
+}
+
+.answer-key legend {
+  font-weight: 650;
+}
+
+.key-option {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 7px 0;
+}
+
+.answer-review {
+  padding-left: 24px;
+}
+
+.answer-review-heading,
+.review-options > li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.review-options {
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+}
+
+.review-options > li {
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.review-options > li.correct,
+.badge.correct {
+  background: #e3f6e8;
+  color: #1c6534;
+}
+
+.review-options > li.wrong,
+.badge.wrong {
+  background: #fde8ea;
+  color: #a61928;
+}
+
+.badge.unanswered,
+.badge.selected,
+.badge.pending {
+  background: #eeeefa;
+  color: #474764;
+}
+
+.grade-status {
+  margin: 12px 0;
+}

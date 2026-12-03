@@ -1,0 +1,355 @@
+:root {
+  --primary: #5b5bd6;
+  --primary-dark: #4646b5;
+  --primary-soft: #eef0ff;
+  --text: #1f2340;
+  --muted: #6b7090;
+  --border: #e3e6f3;
+  --danger: #e63946;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+  color: var(--text);
+  background: linear-gradient(135deg, #eaf0ff 0%, #f5eeff 100%);
+  background-attachment: fixed;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px 16px;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- Card ---------- */
+.join-card {
+  background: white;
+  color: var(--text);
+  width: 100%;
+  max-width: 400px;
+  padding: 36px 28px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(40, 40, 120, 0.06), 0 20px 50px rgba(40, 40, 120, 0.12);
+  text-align: center;
+  animation: fadeUp 0.4s ease;
+}
+
+.join-card.wide {
+  max-width: 640px;
+  text-align: left;
+}
+
+.join-card h1 {
+  margin: 0 0 8px;
+  font-size: 30px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #3b3b98, #7b5cf0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.join-card h3 {
+  margin: 24px 0 10px;
+  color: #3b3b98;
+  font-size: 17px;
+}
+
+.join-card p {
+  margin: 0 0 22px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.join-card .hint {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+
+.join-card .error {
+  color: var(--danger);
+  background: #fdecee;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  margin: 0 0 14px;
+}
+
+/* ---------- Inputs ---------- */
+.join-card input {
+  width: 100%;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  font-size: 16px;
+  color: var(--text);
+  background: #fafbff;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.join-card input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: white;
+  box-shadow: 0 0 0 4px rgba(91, 91, 214, 0.15);
+}
+
+.join-card input[type='radio'],
+.join-card input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+/* ---------- Buttons ---------- */
+.join-card button {
+  width: 100%;
+  padding: 13px;
+  background: linear-gradient(135deg, #6a6ae8, #5b5bd6);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(91, 91, 214, 0.3);
+  transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+}
+
+.join-card button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(91, 91, 214, 0.38);
+}
+
+.join-card button:active {
+  transform: translateY(0);
+}
+
+.join-card button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.join-card .secondary {
+  background: white;
+  color: var(--primary);
+  border: 2px solid var(--primary);
+  box-shadow: none;
+  margin: 10px 0 4px;
+}
+
+.join-card .secondary:hover {
+  background: var(--primary-soft);
+  box-shadow: none;
+}
+
+.join-card .small {
+  width: auto;
+  padding: 8px 14px;
+  font-size: 13px;
+  margin: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.join-card .remove {
+  background: linear-gradient(135deg, #f05561, #e63946);
+}
+
+.join-card .link {
+  display: block;
+  margin-top: 18px;
+  color: var(--primary);
+  font-size: 14px;
+  text-decoration: none;
+  text-align: center;
+}
+
+.join-card .link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Quiz builder aur dashboard ---------- */
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.join-card .option-row input[type='text'] {
+  margin-bottom: 0;
+}
+
+.q-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fafbff;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+.q-item:hover {
+  border-color: #cfd3f5;
+  box-shadow: 0 4px 14px rgba(40, 40, 120, 0.08);
+}
+
+.q-answer {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.q-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.code-badge {
+  background: var(--primary-soft);
+  color: #3b3b98;
+  padding: 3px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  letter-spacing: 3px;
+}
+
+/* ---------- Quiz page ---------- */
+.quiz-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 18px;
+}
+
+.timer {
+  font-weight: 700;
+  color: #3b3b98;
+  background: var(--primary-soft);
+  padding: 5px 12px;
+  border-radius: 20px;
+}
+
+.timer.low {
+  color: var(--danger);
+  background: #fdecee;
+}
+
+.join-card .question {
+  font-size: 21px;
+  line-height: 1.4;
+  margin: 0 0 20px;
+  color: var(--text);
+  text-align: left;
+}
+
+.join-card .option {
+  display: block;
+  text-align: left;
+  background: white;
+  color: var(--text);
+  border: 2px solid var(--border);
+  box-shadow: none;
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+
+.join-card .option:hover {
+  background: var(--primary-soft);
+  border-color: #c9ccf5;
+  box-shadow: none;
+}
+
+.join-card .option.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 4px rgba(91, 91, 214, 0.12);
+}
+
+.join-card .quiz-nav {
+  display: flex;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.join-card .quiz-nav button {
+  margin: 0;
+}
+
+.join-card .rules {
+  text-align: left;
+  color: #555a78;
+  font-size: 14px;
+  padding-left: 20px;
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+
+.join-card .rules li {
+  margin-bottom: 8px;
+}
+
+.result-score {
+  font-size: 54px;
+  font-weight: 800;
+  color: #3b3b98;
+  margin: 8px 0 16px;
+}
+
+.join-card .warning {
+  background: #fff4e5;
+  color: #9a5b00;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 480px) {
+  .join-card {
+    padding: 28px 18px;
+    border-radius: 16px;
+  }
+
+  .join-card h1 {
+    font-size: 25px;
+  }
+
+  .join-card .question {
+    font-size: 18px;
+  }
+
+  .q-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
