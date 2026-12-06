@@ -108,12 +108,14 @@ export default function LiveAttempt({ code, token, initialState }) {
         <span>Question {state.questionNumber} of {state.total}</span>
         <span className={secondsLeft <= 10 ? 'timer low' : 'timer'}>Time left: {secondsLeft}s</span>
       </div>
-      <h2 className="question">{state.question.text}</h2>
-      {state.question.options.map((option) => (
+      <progress className="quiz-progress" aria-label="Question progress" value={state.questionNumber} max={state.total} />
+      <h2 key={state.question.id} className="question">{state.question.text}</h2>
+      {state.question.options.map((option, index) => (
         <button key={option.index} className={answer === option.index ? 'option selected' : 'option'}
           aria-pressed={answer === option.index} disabled={!secondsLeft || saving}
           onClick={() => saveOption(option.index)}>
-          {option.text}
+          <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
+          <span className="option-copy">{option.text}</span>
         </button>
       ))}
       {!secondsLeft && <p className="hint" role="status">Time is up. Waiting for the teacher.</p>}
