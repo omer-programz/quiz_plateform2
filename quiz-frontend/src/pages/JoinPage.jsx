@@ -40,21 +40,34 @@ function JoinPage() {
   }
 
   return (
-    <div className="join-card">
-      <h1>Live Quiz Platform</h1>
+    <main className="join-landing">
+      <section className="landing-hero" aria-labelledby="welcome-title">
+        <div className="landing-brand">Live Quiz</div>
+        <div className="landing-art" aria-hidden="true"><div className="landing-mark">Q</div></div>
+        <h1 id="welcome-title">Live Quiz Platform</h1>
+        <p>Join a classroom quiz or create one for your students.</p>
+        <button className="landing-start" type="button" onClick={() => document.getElementById('join-code')?.focus()}>Get started</button>
+      </section>
+      <div className="join-card">
+      <h2>Join a quiz</h2>
       <p>Enter the join code to start</p>
 
       <form onSubmit={handleJoin}>
+        <label className="join-label" htmlFor="join-code">Quiz code</label>
         <input
+          id="join-code"
+          className="join-code-input"
           type="text"
           inputMode="numeric"
           aria-label="Join code"
-          placeholder="Join code (6 digits)"
+          placeholder="000000"
           maxLength={6}
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
         />
+        <label className="join-label" htmlFor="student-name">Your name</label>
         <input
+          id="student-name"
           type="text"
           aria-label="Your name"
           placeholder="Your name"
@@ -71,7 +84,8 @@ function JoinPage() {
       </form>
 
       <Link className="link" to="/teacher/login">I am a teacher</Link>
-    </div>
+      </div>
+    </main>
   )
 }
 

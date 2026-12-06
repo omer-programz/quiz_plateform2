@@ -76,6 +76,13 @@ function TeacherDashboard() {
       <h1>Teacher Dashboard</h1>
       {user && <p className="hint">Logged in as {user.name}</p>}
 
+      {!loading && !error && (
+        <div className="dashboard-summary" aria-label="Quiz overview">
+          <div className="dashboard-stat"><strong>{quizzes.length}</strong><span>Total quizzes</span></div>
+          <div className="dashboard-stat"><strong>{quizzes.filter((quiz) => quiz.mode === 'live').length}</strong><span>Live quizzes</span></div>
+          <div className="dashboard-stat"><strong>{quizzes.filter((quiz) => quiz.joinCode).length}</strong><span>Open codes</span></div>
+        </div>
+      )}
       <button onClick={() => navigate('/teacher/quiz/new')}>
         + Create New Quiz
       </button>

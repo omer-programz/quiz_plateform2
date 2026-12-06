@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import AnswerReview from './AnswerReview'
 import './results.css'
+import { gradePresentation } from '../gradePresentation'
 
 export default function AttemptResult({ result: initialResult, token }) {
   const [refreshedResult, setRefreshedResult] = useState(null)
@@ -10,6 +11,7 @@ export default function AttemptResult({ result: initialResult, token }) {
   const [error, setError] = useState('')
   const result = refreshedResult ?? initialResult
   const cancelled = result.status === 'cancelled'
+  const presentation = gradePresentation(result.grading)
   const autoSubmitted = !cancelled && !['Submitted by student', 'Finished by teacher'].includes(result.reason)
 
   async function refreshGrade() {
@@ -31,9 +33,21 @@ export default function AttemptResult({ result: initialResult, token }) {
       {!cancelled && (
         result.grading ? (
           <>
-            <div className="result-score">{result.score} / {result.total}</div>
-            <p>{result.grading.percent}% · Grade {result.grading.grade}</p>
-            <p>{result.grading.correct} Correct · {result.grading.wrong} Wrong · {result.grading.unanswered} Unanswered</p>
+            <section className={'result-panel ' + presentation.className} aria-label="Quiz result">
+              <div className="result-ring" style={{ '--score': Math.max(0, Math.min(100, Number(result.grading.percent) || 0)) + '%' }}>
+                <div className="result-ring-inner">
+                  <div className="result-score">{result.grading.percent}%</div>
+                  <small>Grade {result.grading.grade}</small>
+                </div>
+              </div>
+              <h2>{presentation.label}</h2>
+              <p>{result.score} / {result.total} marks</p>
+            </section>
+            <div className="result-metrics" aria-label="Answer breakdown">
+              <div><strong>{result.grading.correct}</strong><span>Correct</span></div>
+              <div><strong>{result.grading.wrong}</strong><span>Wrong</span></div>
+              <div><strong>{result.grading.unanswered}</strong><span>Unanswered</span></div>
+            </div>
           </>
         ) : <p role="status">Waiting for teacher grading. Refresh your result after grades are published.</p>
       )}
