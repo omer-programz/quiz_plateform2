@@ -278,9 +278,10 @@ function QuizPage() {
         </span>
       </div>
 
-      <h2 className="question">{q.text}</h2>
+      <progress className="quiz-progress" aria-label="Question progress" value={current + 1} max={quiz.questions.length} />
+      <h2 key={q.id} className="question">{q.text}</h2>
 
-      {q.options.map((opt) => (
+      {q.options.map((opt, index) => (
         <button
           key={opt.index}
           className={selected === opt.index ? 'option selected' : 'option'}
@@ -288,7 +289,8 @@ function QuizPage() {
           disabled={busy || savingAnswer}
           onClick={() => selectOption(q.id, opt.index)}
         >
-          {opt.text}
+          <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
+          <span className="option-copy">{opt.text}</span>
         </button>
       ))}
 
