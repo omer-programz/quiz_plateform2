@@ -4,6 +4,7 @@ import { api, clearLogin } from '../api'
 import AnswerKeyEditor from './AnswerKeyEditor'
 import AnswerReview from './AnswerReview'
 import './results.css'
+import { gradePresentation } from '../gradePresentation'
 
 function formatTime(ms) {
   const total = Math.max(0, Math.round(ms / 1000))
@@ -197,38 +198,38 @@ function ResultsPage() {
       {attempts.length === 0 ? (
         <p>No student has attempted this quiz yet.</p>
       ) : (
-        <div className="table-wrap">
-          <table className="results-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Name</th>
-                <th>Score</th>
-                <th>Grade</th>
-                <th>Status</th>
-                <th>Reason</th>
-                <th>Time taken</th>
-                <th>Answers</th>
+        <div className="table-wrap student-table-wrap">
+          <table className="results-table student-results-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">#</th>
+                <th role="columnheader" scope="col">Name</th>
+                <th role="columnheader" scope="col">Score</th>
+                <th role="columnheader" scope="col">Grade</th>
+                <th role="columnheader" scope="col">Status</th>
+                <th role="columnheader" scope="col">Reason</th>
+                <th role="columnheader" scope="col">Time taken</th>
+                <th role="columnheader" scope="col">Answers</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {attempts.map((a, i) => {
                 const done = a.status === 'submitted'
                 const status = statusOf(a)
                 return (
-                  <tr key={a.id}>
-                    <td>{i + 1}</td>
-                    <td>{a.name}</td>
-                    <td>{a.grading ? a.score + ' / ' + a.total : done ? <span className="badge pending">Pending</span> : '—'}</td>
-                    <td>{a.grading ? a.grading.grade + ' · ' + a.grading.percent + '%' : '—'}</td>
-                    <td>
+                  <tr key={a.id} role="row">
+                    <td role="cell" data-label="Rank">{i + 1}</td>
+                    <td role="cell" data-label="Name">{a.name}</td>
+                    <td role="cell" data-label="Score">{a.grading ? a.score + ' / ' + a.total : done ? <span className="badge pending">Pending</span> : '—'}</td>
+                    <td role="cell" data-label="Grade">{a.grading ? <span className={'grade-pill ' + gradePresentation(a.grading).className}>{a.grading.grade} · {a.grading.percent}% · {gradePresentation(a.grading).label}</span> : '—'}</td>
+                    <td role="cell" data-label="Status">
                       <span className={'badge ' + status.replace(' ', '-').toLowerCase()}>
                         {status}
                       </span>
                     </td>
-                    <td>{done && status === 'Auto-submitted' ? a.reason : '-'}</td>
-                    <td>{timeTaken(a)}</td>
-                    <td>{done && <button className="small secondary" onClick={() => reviewStudent(a)} aria-label={'View answers for ' + a.name}>View</button>}</td>
+                    <td role="cell" data-label="Reason">{done && status === 'Auto-submitted' ? a.reason : '-'}</td>
+                    <td role="cell" data-label="Time taken">{timeTaken(a)}</td>
+                    <td role="cell" data-label="Answers">{done && <button className="small secondary" onClick={() => reviewStudent(a)} aria-label={'View answers for ' + a.name}>View</button>}</td>
                   </tr>
                 )
               })}
