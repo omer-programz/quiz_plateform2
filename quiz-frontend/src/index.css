@@ -136,14 +136,7 @@ body {
   transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
 }
 
-.join-card button:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(91, 91, 214, 0.38);
-}
 
-.join-card button:active {
-  transform: translateY(0);
-}
 
 .join-card button:disabled {
   opacity: 0.55;
@@ -159,10 +152,6 @@ body {
   margin: 10px 0 4px;
 }
 
-.join-card .secondary:hover {
-  background: var(--primary-soft);
-  box-shadow: none;
-}
 
 .join-card .small {
   width: auto;
@@ -186,9 +175,6 @@ body {
   text-align: center;
 }
 
-.join-card .link:hover {
-  text-decoration: underline;
-}
 
 /* ---------- Quiz builder aur dashboard ---------- */
 .option-row {
@@ -215,10 +201,6 @@ body {
   transition: box-shadow 0.15s, border-color 0.15s;
 }
 
-.q-item:hover {
-  border-color: #cfd3f5;
-  box-shadow: 0 4px 14px rgba(40, 40, 120, 0.08);
-}
 
 .q-answer {
   font-size: 13px;
@@ -283,11 +265,6 @@ body {
   margin-bottom: 10px;
 }
 
-.join-card .option:hover {
-  background: var(--primary-soft);
-  border-color: #c9ccf5;
-  box-shadow: none;
-}
 
 .join-card .option.selected {
   border-color: var(--primary);
