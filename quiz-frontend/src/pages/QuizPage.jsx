@@ -5,14 +5,16 @@ import { api } from '../api'
 import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/useAntiCheat'
 import LiveAttempt from './LiveAttempt'
 import AttemptResult from './AttemptResult'
+import QuizClassDetails from './QuizClassDetails'
 
 function QuizPage() {
   const { code } = useParams()
   const location = useLocation()
-  const name = location.state?.name
+  const { name, rollNumber } = location.state || {}
   const storageKey = 'attempt-' + code
 
   const [phase, setPhase] = useState('loading')
+  const [now, setNow] = useState(Date.now)
   const [info, setInfo] = useState(null)
   const [quiz, setQuiz] = useState(null)
   const [live, setLive] = useState(null)
@@ -36,6 +38,8 @@ function QuizPage() {
     doneRef.current = false
     setQuiz({
       title: data.quizTitle,
+      department: data.department,
+      classSection: data.classSection,
       antiCheat: data.antiCheat,
       questions: data.questions,
     })
@@ -86,6 +90,8 @@ function QuizPage() {
 
         const data = await api('/sessions/' + code)
         if (cancelled) return
+        offsetRef.current = (data.serverNow ?? Date.now()) - Date.now()
+        setNow(Date.now() + offsetRef.current)
         setInfo(data)
         setPhase('lobby')
       } catch (err) {
@@ -167,11 +173,12 @@ function QuizPage() {
     try {
       const data = await api('/attempts/start', {
         method: 'POST',
-        body: { code, name },
+        body: { code, name, rollNumber },
       })
       tokenRef.current = data.attemptToken
       sessionStorage.setItem(storageKey, data.attemptToken)
       sessionStorage.setItem(storageKey + '-name', name.toLowerCase())
+      sessionStorage.setItem(storageKey + '-roll', rollNumber)
       if (data.mode === 'live') {
         setLive(data)
         setPhase('live')
@@ -200,6 +207,12 @@ function QuizPage() {
       .finally(() => setSavingAnswer(false))
   }
 
+  useEffect(() => {
+    if (phase !== 'lobby' || (!info?.opensAt && !info?.closesAt)) return
+    const timer = window.setInterval(() => setNow(Date.now() + offsetRef.current), 1000)
+    return () => window.clearInterval(timer)
+  }, [phase, info])
+
   if (phase === 'loading') {
     return (
       <div className="join-card">
@@ -222,7 +235,9 @@ function QuizPage() {
   if (phase === 'live') return <LiveAttempt code={code} token={live.attemptToken} initialState={live} />
 
   if (phase === 'lobby') {
-    if (!name) return <Navigate to="/" />
+    if (!name || !rollNumber) return <Navigate to="/" />
+    const beforeOpening = info.opensAt && now < Date.parse(info.opensAt)
+    const afterClosing = info.closesAt && now >= Date.parse(info.closesAt)
     const duration = info.questionCount * info.secondsPerQuestion
     let timeLabel = `${duration}s total`
     if (duration >= 60) {
@@ -236,6 +251,12 @@ function QuizPage() {
           {info.quizTitle} · {info.questionCount} questions
           {info.mode === 'exam' ? ` · ${timeLabel}` : ` · ${info.secondsPerQuestion}s per question`}
         </p>
+        <QuizClassDetails quiz={info} />
+        {info.opensAt && (
+          <p className="quiz-window" role="status">
+            {beforeOpening ? 'Scheduled' : afterClosing ? 'Closed' : 'Open'} · {new Date(info.opensAt).toLocaleString()} – {new Date(info.closesAt).toLocaleString()}
+          </p>
+        )}
         <ul className="rules">
           {info.mode === 'live'
             ? <li>The teacher starts the quiz and advances the class together. Answer options are shuffled for each student.</li>
@@ -253,8 +274,8 @@ function QuizPage() {
           )}
         </ul>
         {message && <p className="error">{message}</p>}
-        <button onClick={handleStart} disabled={busy}>
-          {busy ? 'Starting...' : info.mode === 'live' ? 'Enter Waiting Room' : 'Start Quiz'}
+        <button onClick={handleStart} disabled={busy || beforeOpening || afterClosing}>
+          {beforeOpening ? 'Opens soon' : afterClosing ? 'Quiz closed' : busy ? 'Starting...' : info.mode === 'live' ? 'Enter Waiting Room' : 'Start Quiz'}
         </button>
       </div>
     )
@@ -269,6 +290,7 @@ function QuizPage() {
 
   return (
     <div className="join-card wide">
+      <QuizClassDetails quiz={quiz} />
       <div className="quiz-top">
         <span>
           Question {current + 1} of {quiz.questions.length}

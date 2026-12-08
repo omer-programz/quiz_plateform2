@@ -4,6 +4,7 @@ import { AppDataSource } from './data-source.js'
 import { Quiz, Question, Session } from './entities.js'
 import { requireAuth } from './auth.js'
 import { HttpError } from './http-errors.js'
+import { quizClassDetails } from './quiz-schedule.js'
 
 // ---------- Teacher ke routes (login zaroori) ----------
 const router = Router()
@@ -12,6 +13,15 @@ router.use(requireAuth)
 function checkQuizBody(body) {
   const title = typeof body.title === 'string' ? body.title.trim() : ''
   if (title.length < 3 || title.length > 200) return 'Quiz title must be 3 to 200 characters'
+
+  const department = String(body.department ?? '').trim()
+  const classSection = String(body.classSection ?? '').trim()
+  if (department.length > 100 || classSection.length > 100) return 'Department and class section must be at most 100 characters'
+  const opensAt = body.opensAt ? new Date(body.opensAt) : null
+  const closesAt = body.closesAt ? new Date(body.closesAt) : null
+  if ((opensAt || closesAt) && (!opensAt || !closesAt || !(opensAt < closesAt))) {
+    return 'Set a valid opening time and a later closing time'
+  }
 
   const mode = body.mode === 'live' ? 'live' : 'exam'
   const gradingMode = body.gradingMode ?? 'automatic'
@@ -39,12 +49,13 @@ function checkQuizBody(body) {
       return 'Choose a correct option for every question'
     }
   }
-  return { title, mode, gradingMode, antiCheat, seconds, questions }
+  return { title, mode, gradingMode, antiCheat, seconds, questions, department, classSection, opensAt, closesAt }
 }
 
 function quizFields(checked) {
   return {
     title: checked.title,
+    ...quizClassDetails(checked),
     mode: checked.mode,
     gradingMode: checked.gradingMode,
     antiCheat: checked.antiCheat,
@@ -89,6 +100,7 @@ router.get('/', async (req, res) => {
       quizzes: quizzes.map((q) => ({
         id: q.id,
         title: q.title,
+        ...quizClassDetails(q),
         mode: q.mode,
         antiCheat: q.antiCheat,
         secondsPerQuestion: q.secondsPerQuestion,
@@ -124,6 +136,7 @@ router.get('/:id', async (req, res) => {
       quiz: {
         id: quiz.id,
         title: quiz.title,
+        ...quizClassDetails(quiz),
         mode: quiz.mode,
         gradingMode: quiz.gradingMode,
         antiCheat: quiz.antiCheat,
@@ -264,6 +277,8 @@ sessionsRouter.get('/:code', async (req, res) => {
     res.json({
       code: session.code,
       quizTitle: session.quiz.title,
+      ...quizClassDetails(session.quiz),
+      serverNow: Date.now(),
       mode: session.quiz.mode,
       antiCheat: session.quiz.antiCheat,
       secondsPerQuestion: session.quiz.secondsPerQuestion,

@@ -19,6 +19,10 @@ export const Quiz = new EntitySchema({
   columns: {
     id: { type: 'int', primary: true, generated: 'increment' },
     title: { type: 'varchar', length: 200 },
+    department: { type: 'varchar', length: 100, nullable: true },
+    classSection: { type: 'varchar', length: 100, nullable: true },
+    opensAt: { type: 'timestamptz', nullable: true },
+    closesAt: { type: 'timestamptz', nullable: true },
     mode: { type: 'varchar', length: 10, default: 'exam' },
     gradingMode: { type: 'varchar', length: 10, default: 'automatic' },
     antiCheat: { type: 'boolean', default: true },
@@ -94,6 +98,7 @@ export const Attempt = new EntitySchema({
   columns: {
     id: { type: 'int', primary: true, generated: 'increment' },
     studentName: { type: 'varchar', length: 50 },
+    rollNumber: { type: 'varchar', length: 40, nullable: true },
     order: { type: 'jsonb' },
     answers: { type: 'jsonb', default: () => "'{}'" },
     status: { type: 'varchar', length: 20, default: 'in-progress' },

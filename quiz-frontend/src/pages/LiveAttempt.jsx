@@ -1,3 +1,4 @@
+import QuizClassDetails from './QuizClassDetails'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
@@ -74,6 +75,7 @@ export default function LiveAttempt({ code, token, initialState }) {
   if (error?.status === 401 || error?.status === 404) {
     return (
       <div className="join-card">
+        <QuizClassDetails quiz={state} />
         <h1>Session Unavailable</h1>
         <p className="error">{error.message}</p>
         <Link className="link" to="/">Go to home</Link>
@@ -85,6 +87,7 @@ export default function LiveAttempt({ code, token, initialState }) {
   if (!active || !state.question) {
     return (
       <div className="join-card">
+        <QuizClassDetails quiz={state} />
         <h1>Waiting Room</h1>
         <p>{state.quizTitle}</p>
         <p role="status">Waiting for the teacher to start the quiz.</p>
@@ -104,6 +107,7 @@ export default function LiveAttempt({ code, token, initialState }) {
   const answer = selected?.questionId === state.question.id ? selected.optionIndex : state.answer
   return (
     <div className="join-card wide">
+      <QuizClassDetails quiz={state} />
       <div className="quiz-top">
         <span>Question {state.questionNumber} of {state.total}</span>
         <span className={secondsLeft <= 10 ? 'timer low' : 'timer'}>Time left: {secondsLeft}s</span>

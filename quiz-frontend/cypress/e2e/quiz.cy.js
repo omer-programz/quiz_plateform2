@@ -22,6 +22,7 @@ function join(code) {
   cy.visit('/')
   cy.get('[aria-label="Join code"]').type(code)
   cy.get('[aria-label="Your name"]').type('Class Student')
+  cy.get('#roll-number').type('CS-024')
   cy.contains('button', 'Join Quiz').click()
 }
 

@@ -1,3 +1,4 @@
+import { quizClassDetails } from './quiz-schedule.js'
 import jwt from 'jsonwebtoken'
 import { Attempt, Session } from './entities.js'
 import { gradeSummary, reviewAnswers, scoreAttempt } from './grading.js'
@@ -57,6 +58,7 @@ export function resultView(attempt) {
     grading,
     total: attempt.total,
     quizTitle: quiz.title,
+    ...quizClassDetails(quiz),
     ...(attempt.gradePublishedAt ? { review: reviewAnswers(attempt, quiz) } : {}),
   }
 }

@@ -6,6 +6,7 @@ import {
   attemptView, finalize, finalizeExpiredExam, lockAttempt, lockSession, resultView, shuffle, verifyAttemptToken,
 } from './attempt-state.js'
 import { HttpError } from './http-errors.js'
+import { requireQuizWindow } from './quiz-schedule.js'
 
 const NAME_RULE = /^[\p{L}\s]{3,50}$/u
 const ANTI_CHEAT_REASONS = new Set([
@@ -22,12 +23,16 @@ attemptsRouter.post('/start', async (req, res) => {
   const code = String(req.body?.code || '')
   const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ')
   if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'Join code must be 6 digits')
+  const rollNumber = String(req.body?.rollNumber ?? '').trim().toUpperCase()
+  if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(rollNumber)) throw new HttpError(400, 'Enter a valid roll number')
   if (!NAME_RULE.test(name)) throw new HttpError(400, 'Name must be 3 to 50 letters')
 
   const attempt = await AppDataSource.transaction(async (manager) => {
     const session = await lockSession(manager, code)
     if (!session || session.status !== 'open') throw new HttpError(404, 'Invalid join code')
     const quiz = session.quiz
+    const now = Date.now()
+    requireQuizWindow(quiz, now)
     const isLive = quiz.mode === 'live'
     if (isLive && session.livePhase === 'question') {
       throw new HttpError(409, 'This live quiz has already started')
@@ -35,22 +40,23 @@ attemptsRouter.post('/start', async (req, res) => {
     if (!quiz.questions.length) throw new HttpError(400, 'This quiz has no questions')
 
     const duplicates = await manager.query(
-      'SELECT id FROM attempts WHERE session_id = $1 AND lower("studentName") = lower($2) LIMIT 1',
-      [session.id, name],
+      `SELECT a.id FROM attempts a JOIN sessions s ON s.id = a.session_id
+       WHERE s.quiz_id = $1 AND a."rollNumber" = $2 LIMIT 1`,
+      [quiz.id, rollNumber],
     )
-    if (duplicates.length) throw new HttpError(409, 'This name has already been used for this quiz')
+    if (duplicates.length) throw new HttpError(409, 'This roll number has already attempted this quiz')
 
     const questions = isLive ? [...quiz.questions].sort((a, b) => a.position - b.position) : shuffle(quiz.questions)
     const order = questions.map(({ id }) => ({ id, options: shuffle([0, 1, 2, 3]) }))
-    const now = Date.now()
     return manager.getRepository(Attempt).save({
       studentName: name,
+      rollNumber,
       order,
       answers: {},
       status: isLive ? 'waiting' : 'in-progress',
       total: questions.length,
       startedAt: new Date(now),
-      endsAt: new Date(now + questions.length * quiz.secondsPerQuestion * 1000),
+      endsAt: new Date(Math.min(now + questions.length * quiz.secondsPerQuestion * 1000, quiz.closesAt?.getTime() ?? Infinity)),
       session,
     })
   })
@@ -97,6 +103,7 @@ attemptsRouter.put('/answer', async (req, res) => {
   const failure = await withAttempt(req.attemptId, async (manager, attempt) => {
     if (attempt.status !== 'in-progress') return 'This quiz is not accepting answers'
     const session = attempt.session
+    requireQuizWindow(session.quiz)
     if (session.quiz.mode === 'live') {
       const item = attempt.order[session.liveQuestion]
       if (session.livePhase !== 'question' || item?.id !== questionId || Date.now() >= session.liveEndsAt.getTime()) {

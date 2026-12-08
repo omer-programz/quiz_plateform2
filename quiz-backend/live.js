@@ -3,6 +3,7 @@ import { AppDataSource } from './data-source.js'
 import { Attempt, Session } from './entities.js'
 import { requireAuth } from './auth.js'
 import { finalize, lockSession } from './attempt-state.js'
+import { requireQuizWindow } from './quiz-schedule.js'
 import { HttpError } from './http-errors.js'
 
 export const liveRouter = Router()
@@ -70,6 +71,7 @@ liveRouter.post('/:code/advance', async (req, res) => {
     )
     const attemptRepo = manager.getRepository(Attempt)
     const now = new Date()
+    if (action !== 'finish') requireQuizWindow(session.quiz, now.getTime())
     if (action === 'start' && !rows.length) throw new HttpError(409, 'Wait for at least one student to join')
     if (action === 'next' && now < session.liveEndsAt) throw new HttpError(409, 'The current question timer is still running')
     const changes = {}
@@ -88,7 +90,7 @@ liveRouter.post('/:code/advance', async (req, res) => {
       }
       Object.assign(changes, { status: 'closed', livePhase: 'finished', liveEndsAt: null })
     } else {
-      const endsAt = new Date(now.getTime() + session.quiz.secondsPerQuestion * 1000)
+      const endsAt = new Date(Math.min(now.getTime() + session.quiz.secondsPerQuestion * 1000, session.quiz.closesAt?.getTime() ?? Infinity))
       const index = action === 'start' ? 0 : session.liveQuestion + 1
       if (action === 'start') {
         for (const { id } of rows) {

@@ -5,10 +5,11 @@ import EntryNavigation from './EntryNavigation'
 
 function JoinPage() {
   const [code, setCode] = useState('')
+  const [rollNumber, setRollNumber] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [showSplash, setShowSplash] = useState(() => !sessionStorage.getItem('welcome-seen'))
+  const [showSplash, setShowSplash] = useState(true)
   const codeInput = useRef(null)
   const joinCard = useRef(null)
   const navigate = useNavigate()
@@ -16,7 +17,6 @@ function JoinPage() {
   useEffect(() => {
     if (!showSplash) return
     const finish = () => {
-      sessionStorage.setItem('welcome-seen', '1')
       setShowSplash(false)
     }
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -58,17 +58,24 @@ function JoinPage() {
       return
     }
 
+    const roll = rollNumber.trim().toUpperCase()
+    if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(roll)) {
+      setError('Enter a valid roll number')
+      return
+    }
     setError('')
     setLoading(true)
     try {
       const attemptKey = 'attempt-' + code
       const savedName = sessionStorage.getItem(attemptKey + '-name')
-      if (savedName && savedName !== cleanName.toLowerCase()) {
+      const savedRoll = sessionStorage.getItem(attemptKey + '-roll')
+      if (savedName !== cleanName.toLowerCase() || savedRoll !== roll) {
         sessionStorage.removeItem(attemptKey)
         sessionStorage.removeItem(attemptKey + '-name')
+        sessionStorage.removeItem(attemptKey + '-roll')
       }
       if (!sessionStorage.getItem(attemptKey)) await api('/sessions/' + code)
-      navigate('/quiz/' + code, { state: { name: cleanName } })
+      navigate('/quiz/' + code, { state: { name: cleanName, rollNumber: roll } })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -121,7 +128,7 @@ function JoinPage() {
             id="student-name"
             autoComplete="name"
             autoCapitalize="words"
-            enterKeyHint="go"
+            enterKeyHint="next"
             type="text"
             aria-label="Your name"
             placeholder="Your name"
@@ -130,6 +137,18 @@ function JoinPage() {
             onChange={(e) => setName(e.target.value.replace(/[^\p{L}\s]/gu, ''))}
           />
 
+          <label className="join-label" htmlFor="roll-number">Roll number</label>
+          <input
+            id="roll-number"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            enterKeyHint="go"
+            placeholder="e.g. CS-024"
+            maxLength={40}
+            value={rollNumber}
+            onChange={(event) => setRollNumber(event.target.value)}
+          />
           {error && <p className="error" role="alert">{error}</p>}
 
           <button type="submit" disabled={loading}>

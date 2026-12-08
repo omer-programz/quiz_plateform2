@@ -3,10 +3,20 @@ import { useNavigate, Link, useParams } from 'react-router-dom'
 import { api, clearLogin } from '../api'
 import './builder.css'
 
+function localDateTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
 function QuizBuilder({ quizId }) {
   const navigate = useNavigate()
   const questionKey = useRef(0)
   const [title, setTitle] = useState('')
+  const [department, setDepartment] = useState('')
+  const [classSection, setClassSection] = useState('')
+  const [opensAt, setOpensAt] = useState('')
+  const [closesAt, setClosesAt] = useState('')
   const [mode, setMode] = useState('exam')
   const [gradingMode, setGradingMode] = useState('automatic')
   const [antiCheat, setAntiCheat] = useState(true)
@@ -27,6 +37,10 @@ function QuizBuilder({ quizId }) {
     api('/quizzes/' + quizId, { auth: true, signal: controller.signal }).then(({ quiz }) => {
       if (controller.signal.aborted) return
       setTitle(quiz.title)
+      setDepartment(quiz.department || '')
+      setClassSection(quiz.classSection || '')
+      setOpensAt(localDateTime(quiz.opensAt))
+      setClosesAt(localDateTime(quiz.closesAt))
       setMode(quiz.mode)
       setGradingMode(quiz.gradingMode)
       setAntiCheat(quiz.antiCheat)
@@ -123,6 +137,12 @@ function QuizBuilder({ quizId }) {
       return
     }
 
+    const opening = opensAt ? new Date(opensAt) : null
+    const closing = closesAt ? new Date(closesAt) : null
+    if ((opening || closing) && (!opening || !closing || !(opening < closing))) {
+      setError('Set a valid opening time and a later closing time')
+      return
+    }
     setError('')
     setSaving(true)
     try {
@@ -131,6 +151,10 @@ function QuizBuilder({ quizId }) {
         auth: true,
         body: {
           title: title.trim(),
+          department: department.trim(),
+          classSection: classSection.trim(),
+          opensAt: opening?.toISOString() ?? null,
+          closesAt: closing?.toISOString() ?? null,
           mode: mode,
           gradingMode,
           antiCheat: antiCheat,
@@ -176,6 +200,17 @@ function QuizBuilder({ quizId }) {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
+
+      <fieldset className="quiz-settings">
+        <legend>Class and schedule</legend>
+        <div className="quiz-settings-fields">
+          <label>Department<input maxLength={100} value={department} onChange={(event) => setDepartment(event.target.value)} /></label>
+          <label>Class section<input maxLength={100} value={classSection} onChange={(event) => setClassSection(event.target.value)} /></label>
+          <label>Opens at<input type="datetime-local" value={opensAt} onChange={(event) => setOpensAt(event.target.value)} /></label>
+          <label>Closes at<input type="datetime-local" value={closesAt} onChange={(event) => setClosesAt(event.target.value)} /></label>
+        </div>
+        <p className="hint">Times use your device’s time zone. Leave both times blank to run without a schedule.</p>
+      </fieldset>
 
       <label className="field-label" htmlFor="quiz-mode">Quiz mode</label>
       <select id="quiz-mode" value={mode} onChange={(e) => setMode(e.target.value)}>

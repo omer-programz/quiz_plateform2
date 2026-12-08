@@ -45,8 +45,8 @@ after(async () => {
   }
 })
 
-function startStudent(code, name) {
-  return api.post('/api/attempts/start').send({ code, name })
+function startStudent(code, name, rollNumber = name.replace(/\s+/g, '-')) {
+  return api.post('/api/attempts/start').send({ code, name, rollNumber })
 }
 
 async function createQuiz(mode, antiCheat = true, overrides = {}) {
@@ -299,4 +299,28 @@ test('automatic quizzes keep their instant score and can be regraded after a liv
   assert.equal(regraded.score, 1)
   assert.equal(regraded.grading.grade, 'A')
   assert.equal(regraded.review[0].status, 'correct')
+})
+
+test('scheduled quiz enforces its window and roll number across sessions', async () => {
+  const now = Date.now()
+  const base = { department: 'Computing', classSection: 'Section A' }
+  const future = await createQuiz('exam', false, {
+    ...base, opensAt: new Date(now + 60000), closesAt: new Date(now + 120000),
+  })
+  const info = await api.get('/api/sessions/' + future.code).expect(200)
+  assert.equal(info.body.department, 'Computing')
+  assert.equal(info.body.classSection, 'Section A')
+  await startStudent(future.code, 'First Student', 'CS-024').expect(409)
+  const closed = await createQuiz('exam', false, {
+    opensAt: new Date(now - 120000), closesAt: new Date(now - 60000),
+  })
+  await startStudent(closed.code, 'First Student', 'CS-024').expect(409)
+  const open = await createQuiz('exam', false, {
+    opensAt: new Date(now - 60000), closesAt: new Date(now + 60000),
+  })
+  await startStudent(open.code, 'First Student', ' cs-024 ').expect(201)
+  await startStudent(open.code, 'Other Student', 'CS-024').expect(409)
+  await startStudent(open.code, 'First Student', 'CS-025').expect(201)
+  const next = await api.post(`/api/quizzes/${open.quizId}/session`).auth(teacher.token, { type: 'bearer' }).expect(201)
+  await startStudent(next.body.code, 'Other Student', 'CS-024').expect(409)
 })

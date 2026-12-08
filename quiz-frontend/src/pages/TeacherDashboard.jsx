@@ -1,3 +1,4 @@
+import QuizClassDetails from './QuizClassDetails'
 import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
@@ -98,6 +99,12 @@ function TeacherDashboard() {
         <div className="q-item" key={quiz.id}>
           <div>
             <strong>{quiz.title}</strong>
+            <QuizClassDetails quiz={quiz} />
+            {quiz.opensAt && (
+              <div className="q-answer">
+                {new Date(quiz.opensAt).toLocaleString()} – {new Date(quiz.closesAt).toLocaleString()}
+              </div>
+            )}
             <div className="q-answer">
               {quiz.questionCount} questions,{' '}
               {quiz.mode === 'live' ? 'Live' : 'Exam'} mode

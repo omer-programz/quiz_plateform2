@@ -32,6 +32,7 @@ describe('student join', () => {
     expect(fetch).not.toHaveBeenCalled()
     fireEvent.change(screen.getByRole('textbox', { name: 'Join code' }), { target: { value: '123456' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Your name' }), { target: { value: 'Student Name' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Roll number' }), { target: { value: 'CS-024' } })
     fireEvent.click(button)
     expect(await screen.findByRole('heading', { name: 'Quiz lobby' })).toBeTruthy()
     expect(fetch).toHaveBeenCalledWith('/api/sessions/123456', expect.any(Object))
