@@ -323,3 +323,56 @@ body {
   .entry-navigation a.active { color: var(--primary-dark); background: var(--primary-soft); }
   .entry-navigation a:focus-visible { outline: 3px solid var(--teal); outline-offset: 1px; }
 }
+
+@media (max-width: 767px) {
+  #root:has(> .join-landing), #root:has(> .teacher-entry) {
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      0
+      max(16px, env(safe-area-inset-left));
+    background: #f4f6fc;
+  }
+  .join-landing, .teacher-entry {
+    max-width: 480px;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+  .join-landing { gap: clamp(12px, 2.3svh, 22px); }
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr) clamp(60px, 20vw, 94px);
+    padding: clamp(17px, 3.3svh, 34px) clamp(16px, 5vw, 24px);
+    border-radius: 22px;
+  }
+  .landing-hero h1 {
+    font-size: clamp(24px, 7vw, 34px);
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+  .landing-hero p { font-size: clamp(13px, 3.75vw, 16px); }
+  .landing-art { width: 100%; height: clamp(65px, 12svh, 95px); }
+  .landing-mark { width: clamp(50px, 15vw, 64px); height: auto; aspect-ratio: 1; }
+  .landing-form, .teacher-entry-card {
+    padding: clamp(16px, 5vw, 24px);
+    border-radius: 22px;
+    text-align: left;
+  }
+  .landing-form h2 { font-size: clamp(23px, 6vw, 28px); }
+  .landing-form > p, .teacher-entry-card > p { margin-bottom: 18px; }
+  .landing-form .join-label, .teacher-entry-card .join-label { font-size: 14px; }
+  .landing-form input:not([type='radio']), .teacher-entry-card input:not([type='radio']) {
+    width: 100%;
+    min-height: 52px;
+    margin-bottom: 8px;
+  }
+  .landing-form button, .teacher-entry-card button {
+    width: 100%;
+    min-height: 52px;
+    font-size: 16px;
+  }
+  .entry-navigation { width: min(100%, 520px); }
+}
+
+@media (max-width: 767px) and (min-height: 740px) {
+  .join-landing, .teacher-entry { margin-top: clamp(16px, 4.5svh, 52px); }
+  .landing-form, .teacher-entry-card { padding-block: clamp(22px, 3.5svh, 36px); }
+}
