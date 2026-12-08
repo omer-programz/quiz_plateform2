@@ -282,3 +282,44 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .quiz-splash { display: none; }
 }
+
+/* Shared public entry screens and phone navigation. */
+.entry-navigation { display: none; }
+.teacher-entry { width: min(100%, 440px); }
+.teacher-welcome {
+  display: flex; align-items: center; gap: 14px; padding: 16px 18px;
+  margin-bottom: 12px; border: 1px solid #dfdef5; border-radius: 18px;
+  background: linear-gradient(135deg,#edeaff,#e4edff);
+  animation: ui-enter .4s ease both;
+}
+.teacher-welcome p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.teacher-welcome-mark {
+  display: grid; place-items: center; width: 42px; height: 42px;
+  border-radius: 12px; background: var(--primary); color: white; font-size: 24px;
+  font-weight: 780; box-shadow: 3px 4px 0 var(--primary-dark);
+  animation: splash-mark .55s ease-out both;
+}
+.teacher-entry-card { text-align: left; }
+.teacher-entry-card input { margin-bottom: 5px; }
+.teacher-entry-card > p { margin-bottom: 14px; }
+.teacher-entry-card button { width: 100%; }
+.teacher-entry-card .secondary { margin-top: 12px; }
+@media (max-width: 767px) {
+  #root:has(> .join-landing), #root:has(> .teacher-entry) { align-items: start; }
+  .join-landing, .teacher-entry { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .teacher-entry-card { padding: 18px; }
+  .teacher-entry-card .link, .landing-form > .link { display: none; }
+  .entry-navigation {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 4;
+    width: min(100%, 500px); margin-inline: auto; padding: 8px 12px max(8px,env(safe-area-inset-bottom));
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+    background: white; border: 1px solid var(--border); border-bottom: 0;
+    border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px #30345513;
+  }
+  .entry-navigation a {
+    min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    color: var(--muted); padding: 8px; border-radius: 12px; text-decoration: none; font-weight: 650;
+  }
+  .entry-navigation a.active { color: var(--primary-dark); background: var(--primary-soft); }
+  .entry-navigation a:focus-visible { outline: 3px solid var(--teal); outline-offset: 1px; }
+}

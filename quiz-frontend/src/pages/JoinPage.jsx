@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { api } from '../api'
+import EntryNavigation from './EntryNavigation'
 
 function JoinPage() {
   const [code, setCode] = useState('')
@@ -138,6 +139,7 @@ function JoinPage() {
 
         <Link className="link" to="/teacher/login">I am a teacher</Link>
       </section>
+      <EntryNavigation />
     </main>
   )
 }
