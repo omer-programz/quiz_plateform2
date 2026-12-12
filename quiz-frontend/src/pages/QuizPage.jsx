@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useLocation, Navigate, Link } from 'react-router-dom'
 import { api } from '../api'
-
 import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/useAntiCheat'
 import LiveAttempt from './LiveAttempt'
 import AttemptResult from './AttemptResult'
@@ -22,6 +21,7 @@ function QuizPage() {
   const [result, setResult] = useState(null)
   const [current, setCurrent] = useState(0)
   const [secondsLeft, setSecondsLeft] = useState(0)
+  const [questionSecondsLeft, setQuestionSecondsLeft] = useState(0)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [savingAnswer, setSavingAnswer] = useState(false)
@@ -29,32 +29,54 @@ function QuizPage() {
   const tokenRef = useRef(null)
   const offsetRef = useRef(0)
   const endsAtRef = useRef(0)
+  const questionEndsAtRef = useRef(0)
   const doneRef = useRef(false)
+  const advancingRef = useRef(false)
   const queueRef = useRef(Promise.resolve())
+  const textSaveTimer = useRef(null)
+  const textSavePending = useRef(null)
+
+  const flushTextSave = useCallback(async () => {
+    if (textSaveTimer.current) {
+      clearTimeout(textSaveTimer.current)
+      textSaveTimer.current = null
+    }
+    const pending = textSavePending.current
+    if (pending) {
+      textSavePending.current = null
+      queueRef.current = queueRef.current.catch(() => {}).then(() => api('/attempts/answer', {
+        method: 'PUT', token: tokenRef.current,
+        body: { questionId: pending.questionId, textAnswer: pending.value },
+      })).then(() => {}).catch((failure) => {
+        setMessage('Could not save your written answer: ' + failure.message)
+      }).finally(() => setSavingAnswer(false))
+    }
+    await queueRef.current
+  }, [])
 
   function beginQuiz(data) {
     offsetRef.current = data.serverNow - Date.now()
     endsAtRef.current = new Date(data.endsAt).getTime()
+    questionEndsAtRef.current = data.questionEndsAt ? new Date(data.questionEndsAt).getTime() : 0
     doneRef.current = false
     setQuiz({
-      title: data.quizTitle,
-      department: data.department,
-      classSection: data.classSection,
-      antiCheat: data.antiCheat,
+      title: data.quizTitle, department: data.department, classSection: data.classSection,
+      antiCheat: data.antiCheat, preventPaste: data.preventPaste !== false,
+      showResults: data.showResults !== false, durationSeconds: data.durationSeconds,
+      timedQuestions: data.questions.some((question) => Boolean(question.seconds)),
       questions: data.questions,
     })
     setAnswers(data.answers || {})
-    setCurrent(0)
-    setSecondsLeft(
-      Math.max(0, Math.ceil((endsAtRef.current - (Date.now() + offsetRef.current)) / 1000))
-    )
+    setCurrent(data.currentQuestionPosition || 0)
+    setSecondsLeft(Math.max(0, Math.ceil((endsAtRef.current - (Date.now() + offsetRef.current)) / 1000)))
+    setQuestionSecondsLeft(questionEndsAtRef.current
+      ? Math.max(0, Math.ceil((questionEndsAtRef.current - (Date.now() + offsetRef.current)) / 1000))
+      : 0)
     setPhase('quiz')
   }
 
-  // Page khulte hi: purana attempt hai ya naya join
   useEffect(() => {
     let cancelled = false
-
     async function init() {
       const saved = sessionStorage.getItem(storageKey)
       try {
@@ -63,51 +85,34 @@ function QuizPage() {
           const me = await api('/attempts/me', { token: saved })
           if (cancelled) return
           if (['submitted', 'cancelled'].includes(me.status)) {
-            setResult(me)
-            setPhase('result')
-            return
+            setResult(me); setPhase('result'); return
           }
-          // Reload karne se fullscreen khatam hota hai, is liye anti-cheat mein submit
           if (me.antiCheat && me.status === 'in-progress') {
             const done = await api('/attempts/submit', {
-              method: 'POST',
-              token: saved,
-              body: { reason: 'Page reloaded' },
+              method: 'POST', token: saved, body: { reason: 'Page reloaded' },
             })
             if (cancelled) return
-            setResult(done)
-            setPhase('result')
-            return
+            setResult(done); setPhase('result'); return
           }
           if (me.mode === 'live') {
-            setLive({ ...me, attemptToken: saved })
-            setPhase('live')
-          } else {
-            beginQuiz(me)
-          }
+            setLive({ ...me, attemptToken: saved }); setPhase('live')
+          } else beginQuiz(me)
           return
         }
-
         const data = await api('/sessions/' + code)
         if (cancelled) return
         offsetRef.current = (data.serverNow ?? Date.now()) - Date.now()
         setNow(Date.now() + offsetRef.current)
         setInfo(data)
         setPhase('lobby')
-      } catch (err) {
+      } catch (failure) {
         if (cancelled) return
-        if (saved && (err.status === 401 || err.status === 404)) {
-          sessionStorage.removeItem(storageKey)
-        }
-        setMessage(err.message)
-        setPhase('error')
+        if (saved && (failure.status === 401 || failure.status === 404)) sessionStorage.removeItem(storageKey)
+        setMessage(failure.message); setPhase('error')
       }
     }
-
     init()
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [code, storageKey])
 
   const submitQuiz = useCallback(async (reason) => {
@@ -115,22 +120,42 @@ function QuizPage() {
     doneRef.current = true
     setBusy(true)
     try {
-      if (reason !== 'Page reloaded') await queueRef.current
+      if (reason !== 'Page reloaded') await flushTextSave()
+      await queueRef.current
       const done = await api('/attempts/submit', {
-        method: 'POST',
-        token: tokenRef.current,
-        body: { reason },
-        keepalive: true,
+        method: 'POST', token: tokenRef.current, body: { reason }, keepalive: true,
       })
-      setResult(done)
-      setPhase('result')
-    } catch (err) {
+      setResult(done); setPhase('result')
+    } catch (failure) {
       doneRef.current = false
-      setMessage(err.message)
-    } finally {
-      setBusy(false)
+      setMessage(failure.message)
+    } finally { setBusy(false) }
+  }, [flushTextSave])
+
+  const advanceQuestion = useCallback(async (automatic = false) => {
+    if (advancingRef.current || doneRef.current || !quiz) return
+    if (current >= quiz.questions.length - 1) {
+      await submitQuiz(automatic ? 'Time is up' : 'Submitted by student')
+      return
     }
-  }, [])
+    advancingRef.current = true
+    setMessage('')
+    try {
+      await flushTextSave()
+      await queueRef.current
+      if (quiz.timedQuestions) {
+        const updated = await api('/attempts/next', { method: 'POST', token: tokenRef.current })
+        setCurrent(updated.currentQuestionPosition)
+        questionEndsAtRef.current = updated.questionEndsAt ? new Date(updated.questionEndsAt).getTime() : 0
+        setAnswers(updated.answers || answers)
+        setQuestionSecondsLeft(questionEndsAtRef.current
+          ? Math.max(0, Math.ceil((questionEndsAtRef.current - (Date.now() + offsetRef.current)) / 1000))
+          : 0)
+      } else setCurrent((position) => position + 1)
+    } catch (failure) {
+      setMessage(failure.message)
+    } finally { advancingRef.current = false }
+  }, [answers, current, flushTextSave, quiz, submitQuiz])
 
   useEffect(() => {
     if (phase === 'result') leaveFullscreen()
@@ -138,73 +163,72 @@ function QuizPage() {
 
   useAntiCheat(phase === 'quiz' && quiz?.antiCheat, submitQuiz)
 
-  // Timer (server ki ghari ke hisab se)
   useEffect(() => {
     if (phase !== 'quiz') return
-
     function tick() {
-      const left = Math.max(
-        0,
-        Math.ceil((endsAtRef.current - (Date.now() + offsetRef.current)) / 1000)
-      )
-      setSecondsLeft(left)
-      if (left <= 0) submitQuiz('Time is up')
+      const nowServer = Date.now() + offsetRef.current
+      const totalLeft = Math.max(0, Math.ceil((endsAtRef.current - nowServer) / 1000))
+      setSecondsLeft(totalLeft)
+      const questionLeft = questionEndsAtRef.current
+        ? Math.max(0, Math.ceil((questionEndsAtRef.current - nowServer) / 1000))
+        : 0
+      setQuestionSecondsLeft(questionLeft)
+      if (totalLeft <= 0) submitQuiz('Time is up')
+      else if (quiz?.questions[current]?.seconds && questionLeft <= 0) {
+        if (current >= quiz.questions.length - 1) submitQuiz('Submitted by student')
+        else advanceQuestion(true)
+      }
     }
-
     tick()
-    const id = setInterval(tick, 1000)
+    const id = setInterval(tick, 500)
     return () => clearInterval(id)
-  }, [phase, submitQuiz])
+  }, [phase, quiz, current, submitQuiz, advanceQuestion])
 
   async function handleStart() {
     setMessage('')
     setBusy(true)
-
     if (info.antiCheat && fullscreenSupported()) {
-      try {
-        await document.documentElement.requestFullscreen()
-      } catch {
+      try { await document.documentElement.requestFullscreen() }
+      catch {
         setMessage('Fullscreen is required. Please allow it and try again.')
-        setBusy(false)
-        return
+        setBusy(false); return
       }
     }
-
     try {
-      const data = await api('/attempts/start', {
-        method: 'POST',
-        body: { code, name, rollNumber },
-      })
+      const data = await api('/attempts/start', { method: 'POST', body: { code, name, rollNumber } })
       tokenRef.current = data.attemptToken
       sessionStorage.setItem(storageKey, data.attemptToken)
       sessionStorage.setItem(storageKey + '-name', name.toLowerCase())
       sessionStorage.setItem(storageKey + '-roll', rollNumber)
-      if (data.mode === 'live') {
-        setLive(data)
-        setPhase('live')
-      } else {
-        beginQuiz(data)
-      }
-    } catch (err) {
-      setMessage(err.message)
-      leaveFullscreen()
-    } finally {
-      setBusy(false)
-    }
+      if (data.mode === 'live') { setLive(data); setPhase('live') }
+      else beginQuiz(data)
+    } catch (failure) {
+      setMessage(failure.message); leaveFullscreen()
+    } finally { setBusy(false) }
   }
 
   function selectOption(questionId, optionIndex) {
     if (doneRef.current || savingAnswer) return
-    setSavingAnswer(true)
-    setMessage('')
-    queueRef.current = api('/attempts/answer', {
-      method: 'PUT',
-      token: tokenRef.current,
-      body: { questionId, optionIndex },
-    })
-      .then(() => setAnswers((previous) => ({ ...previous, [questionId]: optionIndex })))
-      .catch((err) => setMessage('Could not save your answer: ' + err.message))
+    setSavingAnswer(true); setMessage('')
+    queueRef.current = queueRef.current.catch(() => {}).then(() => api('/attempts/answer', {
+      method: 'PUT', token: tokenRef.current, body: { questionId, optionIndex },
+    })).then(() => setAnswers((previous) => ({ ...previous, [questionId]: optionIndex })))
+      .catch((failure) => setMessage('Could not save your answer: ' + failure.message))
       .finally(() => setSavingAnswer(false))
+  }
+
+  function changeWrittenAnswer(questionId, value) {
+    const activeQuestion = quiz?.questions[current]
+    const words = value.trim() ? value.trim().split(/\s+/).length : 0
+    if (activeQuestion?.maxWords && words > activeQuestion.maxWords) {
+      setMessage('This response is limited to ' + activeQuestion.maxWords + ' words.')
+      return
+    }
+    setSavingAnswer(true)
+    setAnswers((previous) => ({ ...previous, [questionId]: value }))
+    textSavePending.current = { questionId, value }
+    if (textSaveTimer.current) clearTimeout(textSaveTimer.current)
+    textSaveTimer.current = setTimeout(() => { flushTextSave() }, 450)
   }
 
   useEffect(() => {
@@ -213,24 +237,12 @@ function QuizPage() {
     return () => window.clearInterval(timer)
   }, [phase, info])
 
-  if (phase === 'loading') {
-    return (
-      <div className="join-card">
-        <h1>Loading...</h1>
-      </div>
-    )
-  }
+  useEffect(() => () => {
+    if (textSaveTimer.current) clearTimeout(textSaveTimer.current)
+  }, [])
 
-  if (phase === 'error') {
-    return (
-      <div className="join-card">
-        <h1>Oops</h1>
-        <p className="error">{message}</p>
-        <Link className="link" to="/">Go to home</Link>
-      </div>
-    )
-  }
-
+  if (phase === 'loading') return <div className="join-card"><h1>Loading assessment…</h1></div>
+  if (phase === 'error') return <div className="join-card"><h1>Assessment unavailable</h1><p className="error">{message}</p><Link className="link" to="/">Go to home</Link></div>
   if (phase === 'result') return <AttemptResult key={code} result={result} token={sessionStorage.getItem(storageKey)} />
   if (phase === 'live') return <LiveAttempt code={code} token={live.attemptToken} initialState={live} />
 
@@ -238,103 +250,78 @@ function QuizPage() {
     if (!name || !rollNumber) return <Navigate to="/" />
     const beforeOpening = info.opensAt && now < Date.parse(info.opensAt)
     const afterClosing = info.closesAt && now >= Date.parse(info.closesAt)
-    const duration = info.questionCount * info.secondsPerQuestion
-    let timeLabel = `${duration}s total`
-    if (duration >= 60) {
-      const remainder = duration % 60
-      timeLabel = `${Math.floor(duration / 60)}m ${remainder ? `${remainder}s ` : ''}total`
-    }
+    const duration = info.durationSeconds || info.plannedDurationSeconds || info.questionCount * info.secondsPerQuestion
+    const timeLabel = duration >= 3600 ? Math.floor(duration / 3600) + 'h ' + Math.ceil((duration % 3600) / 60) + 'm' : Math.ceil(duration / 60) + ' min'
     return (
-      <div className="join-card">
-        <h1>Welcome, {name}!</h1>
-        <p>
-          {info.quizTitle} · {info.questionCount} questions
-          {info.mode === 'exam' ? ` · ${timeLabel}` : ` · ${info.secondsPerQuestion}s per question`}
-        </p>
+      <div className="join-card student-lobby">
+        <span className="eyebrow">ASSESSMENT / READY ROOM</span>
+        <h1>You're all set, {name.split(' ')[0]}.</h1>
+        <p>{info.quizTitle}</p>
         <QuizClassDetails quiz={info} />
-        {info.opensAt && (
-          <p className="quiz-window" role="status">
-            {beforeOpening ? 'Scheduled' : afterClosing ? 'Closed' : 'Open'} · {new Date(info.opensAt).toLocaleString()} – {new Date(info.closesAt).toLocaleString()}
-          </p>
-        )}
+        <div className="student-brief-grid"><div><strong>{info.questionCount}</strong><span>Questions</span></div><div><strong>{info.totalMarks}</strong><span>Total marks</span></div><div><strong>{timeLabel}</strong><span>Duration</span></div></div>
+        {info.opensAt && <p className="quiz-window" role="status">{beforeOpening ? 'Scheduled' : afterClosing ? 'Closed' : 'Open'} · {new Date(info.opensAt).toLocaleString()} – {new Date(info.closesAt).toLocaleString()}</p>}
         <ul className="rules">
-          {info.mode === 'live'
-            ? <li>The teacher starts the quiz and advances the class together. Answer options are shuffled for each student.</li>
-            : <li>Questions and options are in random order for every student.</li>}
-          {info.antiCheat ? (
-            <>
-              <li>The quiz uses fullscreen when your browser supports it.</li>
-              <li>
-                Changing tab or window, minimizing, resizing, reloading or leaving
-                fullscreen will submit your quiz automatically.
-              </li>
-            </>
-          ) : (
-            <li>Anti-cheat is off for this quiz.</li>
-          )}
+          {info.mode === 'live' ? <li>Your teacher starts the quiz and advances the class together.</li> : <li>Questions and answer options may appear in a different order for each student.</li>}
+          {info.questionTypes?.some((type) => type !== 'mcq') && <li>Written questions are saved automatically as you type.</li>}
+          {info.preventPaste && <li>Paste is disabled in written-answer fields.</li>}
+          {info.antiCheat ? <li>Fullscreen and focus checks are enabled where your browser supports them.</li> : <li>Focus protection is disabled for this quiz.</li>}
         </ul>
         {message && <p className="error">{message}</p>}
         <button onClick={handleStart} disabled={busy || beforeOpening || afterClosing}>
-          {beforeOpening ? 'Opens soon' : afterClosing ? 'Quiz closed' : busy ? 'Starting...' : info.mode === 'live' ? 'Enter Waiting Room' : 'Start Quiz'}
+          {beforeOpening ? 'Opens soon' : afterClosing ? 'Quiz closed' : busy ? 'Preparing your quiz…' : info.mode === 'live' ? 'Enter waiting room' : 'Start assessment'}
         </button>
       </div>
     )
   }
 
-  // Quiz screen
   const q = quiz.questions[current]
+  if (!q) return <div className="join-card"><h1>Assessment complete</h1><button onClick={() => submitQuiz('Submitted by student')}>Submit assessment</button></div>
   const selected = answers[q.id]
   const isLast = current === quiz.questions.length - 1
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
   const ss = String(secondsLeft % 60).padStart(2, '0')
+  const qmm = String(Math.floor(questionSecondsLeft / 60)).padStart(2, '0')
+  const qss = String(questionSecondsLeft % 60).padStart(2, '0')
+  const wordCount = typeof selected === 'string' && selected.trim() ? selected.trim().split(/\s+/).length : 0
 
   return (
-    <div className="join-card wide">
-      <QuizClassDetails quiz={quiz} />
-      <div className="quiz-top">
-        <span>
-          Question {current + 1} of {quiz.questions.length}
-        </span>
-        <span className={secondsLeft <= 30 ? 'timer low' : 'timer'}>
-          Time left: {mm}:{ss}
-        </span>
-      </div>
-
+    <main className="join-card wide student-exam">
+      <header className="student-exam-head"><div><span className="eyebrow">ASSESSMENT IN PROGRESS</span><h1>{quiz.title}</h1></div><span className="student-live-pill"><i/> In progress</span></header>
+      <div className="quiz-top"><span>Question {current + 1} <span className="muted-inline">of {quiz.questions.length}</span></span><div className="timer-group">{q.seconds && <span className={questionSecondsLeft <= 10 ? 'timer low' : 'timer'}>Question {qmm}:{qss}</span>}<span className={secondsLeft <= 30 ? 'timer low' : 'timer'}>Total {mm}:{ss}</span></div></div>
       <progress className="quiz-progress" aria-label="Question progress" value={current + 1} max={quiz.questions.length} />
+      <div className="question-meta-line"><span>{q.type === 'mcq' ? 'MULTIPLE CHOICE' : q.type === 'short' ? 'SHORT ANSWER' : 'LONG ANSWER'}</span><span>{q.marks || 1} marks</span></div>
       <h2 key={q.id} className="question">{q.text}</h2>
 
-      {q.options.map((opt, index) => (
-        <button
-          key={opt.index}
-          className={selected === opt.index ? 'option selected' : 'option'}
-          aria-pressed={selected === opt.index}
-          disabled={busy || savingAnswer}
-          onClick={() => selectOption(q.id, opt.index)}
-        >
-          <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-          <span className="option-copy">{opt.text}</span>
+      {q.type === 'mcq' ? q.options.map((option, index) => (
+        <button key={option.index} className={selected === option.index ? 'option selected' : 'option'}
+          aria-pressed={selected === option.index} disabled={busy || savingAnswer}
+          onClick={() => selectOption(q.id, option.index)}>
+          <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span><span className="option-copy">{option.text}</span>
         </button>
-      ))}
+      )) : (
+        <div className="written-answer-box">
+          <label htmlFor="written-answer">{q.type === 'short' ? 'Your short response' : 'Your detailed response'}</label>
+          <textarea id="written-answer" rows={q.type === 'short' ? 4 : 9} maxLength={30000}
+            placeholder={q.type === 'short' ? 'Write your answer in a few clear sentences…' : 'Structure your answer with explanations and examples…'}
+            value={typeof selected === 'string' ? selected : ''}
+            onChange={(event) => changeWrittenAnswer(q.id, event.target.value)}
+            onBlur={flushTextSave}
+            onPaste={(event) => { if (quiz.preventPaste) event.preventDefault() }}
+            onDrop={(event) => { if (quiz.preventPaste) event.preventDefault() }}
+          />
+          <div className="written-answer-footer"><span>{wordCount}{q.maxWords ? ' / ' + q.maxWords : ''} words</span><span>{savingAnswer ? 'Saving…' : 'Auto-saved'}</span></div>
+          {q.maxWords && wordCount > q.maxWords && <p className="error">Please shorten your response to {q.maxWords} words.</p>}
+          {quiz.preventPaste && <small className="paste-note">Clipboard paste is disabled for this response.</small>}
+        </div>
+      )}
 
-      {message && <p className="error">{message}</p>}
-
-      <div className="quiz-nav">
-        <button
-          className="secondary"
-          disabled={current === 0}
-          onClick={() => setCurrent(current - 1)}
-        >
-          Previous
-        </button>
-        {isLast ? (
-          <button disabled={busy} onClick={() => submitQuiz('Submitted by student')}>
-            {busy ? 'Submitting...' : 'Submit Quiz'}
-          </button>
-        ) : (
-          <button onClick={() => setCurrent(current + 1)}>Next</button>
-        )}
+      {message && <p className="error" role="alert">{message}</p>}
+      <div className="quiz-nav student-quiz-nav">
+        <button className="secondary" disabled={current === 0 || quiz.timedQuestions} onClick={() => setCurrent((position) => Math.max(0, position - 1))}>Previous</button>
+        {isLast ? <button disabled={busy || savingAnswer} onClick={() => submitQuiz('Submitted by student')}>{busy ? 'Submitting…' : 'Submit assessment'}</button>
+          : <button disabled={busy || savingAnswer} onClick={() => advanceQuestion(false)}>{quiz.timedQuestions ? 'Save & next question' : 'Next question'}</button>}
       </div>
-    </div>
+    </main>
   )
 }
 

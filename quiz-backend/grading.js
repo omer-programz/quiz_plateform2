@@ -1,41 +1,67 @@
 export function scoreAttempt(attempt, quiz) {
-  return quiz.questions.filter((question) => (
-    Number.isInteger(question.correctIndex) && attempt.answers[question.id] === question.correctIndex
-  )).length
+  return quiz.questions.reduce((sum, question) => {
+    const answer = attempt.answers?.[question.id]
+    if ((question.type || 'mcq') === 'mcq') {
+      return sum + (Number.isInteger(question.correctIndex) && answer === question.correctIndex ? (question.marks || 1) : 0)
+    }
+    const awarded = Number(attempt.grades?.[question.id]?.marksAwarded ?? attempt.grades?.[question.id])
+    return sum + (Number.isFinite(awarded) ? Math.max(0, Math.min(question.marks || 1, awarded)) : 0)
+  }, 0)
 }
 
 export function gradeSummary(attempt, quiz) {
   if (attempt.status !== 'submitted') return null
-  if (quiz.gradingMode === 'evaluation' && !attempt.gradePublishedAt) return null
-
-  const unanswered = attempt.order.filter(({ id }) => attempt.answers[id] == null).length
-  const percent = attempt.total ? (attempt.score * 100) / attempt.total : 0
-  const grade = [
-    [90, 'A'], [80, 'B'], [70, 'C'], [60, 'D'], [0, 'F'],
-  ].find(([minimum]) => percent >= minimum)[1]
-
+  const written = quiz.questions.filter((question) => (question.type || 'mcq') !== 'mcq')
+  if (written.some((question) => !Object.hasOwn(attempt.grades || {}, String(question.id)))) return null
+  if (quiz.gradingMode === 'evaluation') {
+    if (!attempt.gradePublishedAt || quiz.questions.some((question) => (question.type || 'mcq') === 'mcq' && !Number.isInteger(question.correctIndex))) return null
+  }
+  const unanswered = attempt.order.filter(({ id }) => {
+    const answer = attempt.answers?.[id]
+    return answer == null || (typeof answer === 'string' && !answer.trim())
+  }).length
+  const totalMarks = quiz.questions.reduce((sum, question) => sum + (question.marks || 1), 0)
+  const score = scoreAttempt(attempt, quiz)
+  const percent = totalMarks ? (score * 100) / totalMarks : 0
+  const grade = [[90, 'A'], [80, 'B'], [70, 'C'], [60, 'D'], [0, 'F']].find(([minimum]) => percent >= minimum)[1]
+  const wrong = quiz.questions.filter((question) => {
+    const answer = attempt.answers?.[question.id]
+    if (answer == null || (typeof answer === 'string' && !answer.trim())) return false
+    if ((question.type || 'mcq') === 'mcq') return answer !== question.correctIndex
+    const awarded = Number(attempt.grades?.[question.id]?.marksAwarded ?? attempt.grades?.[question.id] ?? 0)
+    return awarded === 0
+  }).length
   return {
-    correct: attempt.score,
-    wrong: attempt.total - attempt.score - unanswered,
+    correct: score,
+    wrong,
     unanswered,
     percent: Number(percent.toFixed(2)),
     grade,
+    totalMarks,
   }
 }
 
 export function reviewAnswers(attempt, quiz) {
   const graded = gradeSummary(attempt, quiz) !== null
   const questions = new Map(quiz.questions.map((question) => [question.id, question]))
-
   return attempt.order.map(({ id, options }) => {
     const question = questions.get(id)
-    const selectedIndex = attempt.answers[id] ?? null
-    const correctIndex = graded ? question.correctIndex : null
-    const optionsInAttemptOrder = options.map((index) => ({ index, text: question.options[index] }))
+    const answer = attempt.answers?.[id] ?? null
+    const isMcq = (question.type || 'mcq') === 'mcq'
+    const selectedIndex = isMcq && Number.isInteger(answer) ? answer : null
+    const correctIndex = graded && isMcq ? question.correctIndex : null
+    const optionsInAttemptOrder = isMcq ? (options || []).map((index) => ({ index, text: question.options[index] })) : []
+    const grade = attempt.grades?.[id]
     let status = 'unanswered'
-    if (selectedIndex !== null) {
-      status = graded ? (selectedIndex === correctIndex ? 'correct' : 'wrong') : 'selected'
+    if (answer !== null && !(typeof answer === 'string' && !answer.trim())) {
+      status = isMcq ? (graded ? (selectedIndex === correctIndex ? 'correct' : 'wrong') : 'selected') : (grade ? 'graded' : 'submitted')
     }
-    return { id, text: question.text, options: optionsInAttemptOrder, selectedIndex, correctIndex, status }
+    return {
+      id, text: question.text, type: question.type || 'mcq', marks: question.marks || 1,
+      options: optionsInAttemptOrder, selectedIndex, correctIndex, status,
+      answerText: isMcq ? null : answer,
+      marksAwarded: grade?.marksAwarded ?? grade ?? null,
+      feedback: grade?.feedback ?? '',
+    }
   })
 }

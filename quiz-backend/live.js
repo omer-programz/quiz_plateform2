@@ -29,6 +29,9 @@ async function hostView(manager, session) {
     phase: session.status === 'closed' ? 'finished' : session.livePhase || 'lobby',
     questionNumber: session.liveQuestion === null ? null : session.liveQuestion + 1,
     questionText: questions[session.liveQuestion]?.text ?? null,
+    questionType: questions[session.liveQuestion]?.type || 'mcq',
+    questionMarks: questions[session.liveQuestion]?.marks || 1,
+    questionSeconds: questions[session.liveQuestion]?.seconds ?? session.quiz.secondsPerQuestion,
     total: questions.length,
     endsAt: session.liveEndsAt,
     serverNow: Date.now(),
@@ -53,6 +56,7 @@ liveRouter.post('/:code/advance', async (req, res) => {
     verifyHost(session, req.user.id)
     if (session.status === 'closed') return hostView(manager, session)
     const phase = session.livePhase || 'lobby'
+    const questions = [...session.quiz.questions].sort((a, b) => a.position - b.position)
     if (expectedPhase !== phase || expectedQuestion !== session.liveQuestion) {
       return hostView(manager, session)
     }
@@ -90,8 +94,10 @@ liveRouter.post('/:code/advance', async (req, res) => {
       }
       Object.assign(changes, { status: 'closed', livePhase: 'finished', liveEndsAt: null })
     } else {
-      const endsAt = new Date(Math.min(now.getTime() + session.quiz.secondsPerQuestion * 1000, session.quiz.closesAt?.getTime() ?? Infinity))
       const index = action === 'start' ? 0 : session.liveQuestion + 1
+      const question = questions[index]
+      const duration = question?.seconds || session.quiz.secondsPerQuestion
+      const endsAt = new Date(Math.min(now.getTime() + duration * 1000, session.quiz.closesAt?.getTime() ?? Infinity))
       if (action === 'start') {
         for (const { id } of rows) {
           await attemptRepo.update(id, { status: 'in-progress', startedAt: now, endsAt })

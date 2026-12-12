@@ -27,20 +27,14 @@ export const Quiz = new EntitySchema({
     gradingMode: { type: 'varchar', length: 10, default: 'automatic' },
     antiCheat: { type: 'boolean', default: true },
     secondsPerQuestion: { type: 'int', default: 60 },
+    durationSeconds: { type: 'int', nullable: true },
+    showResults: { type: 'boolean', default: true },
+    preventPaste: { type: 'boolean', default: true },
     createdAt: { type: 'timestamptz', createDate: true },
   },
   relations: {
-    teacher: {
-      type: 'many-to-one',
-      target: 'User',
-      joinColumn: { name: 'teacher_id' },
-      onDelete: 'CASCADE',
-    },
-    questions: {
-      type: 'one-to-many',
-      target: 'Question',
-      inverseSide: 'quiz',
-    },
+    teacher: { type: 'many-to-one', target: 'User', joinColumn: { name: 'teacher_id' }, onDelete: 'CASCADE' },
+    questions: { type: 'one-to-many', target: 'Question', inverseSide: 'quiz' },
   },
 })
 
@@ -50,18 +44,17 @@ export const Question = new EntitySchema({
   columns: {
     id: { type: 'int', primary: true, generated: 'increment' },
     text: { type: 'text' },
+    type: { type: 'varchar', length: 16, default: 'mcq' },
     options: { type: 'jsonb' },
     correctIndex: { type: 'int', nullable: true },
+    marks: { type: 'int', default: 1 },
+    seconds: { type: 'int', nullable: true },
+    expectedAnswer: { type: 'text', nullable: true },
+    maxWords: { type: 'int', nullable: true },
     position: { type: 'int', default: 0 },
   },
   relations: {
-    quiz: {
-      type: 'many-to-one',
-      target: 'Quiz',
-      inverseSide: 'questions',
-      joinColumn: { name: 'quiz_id' },
-      onDelete: 'CASCADE',
-    },
+    quiz: { type: 'many-to-one', target: 'Quiz', inverseSide: 'questions', joinColumn: { name: 'quiz_id' }, onDelete: 'CASCADE' },
   },
 })
 
@@ -78,17 +71,8 @@ export const Session = new EntitySchema({
     createdAt: { type: 'timestamptz', createDate: true },
   },
   relations: {
-    quiz: {
-      type: 'many-to-one',
-      target: 'Quiz',
-      joinColumn: { name: 'quiz_id' },
-      onDelete: 'CASCADE',
-    },
-    attempts: {
-      type: 'one-to-many',
-      target: 'Attempt',
-      inverseSide: 'session',
-    },
+    quiz: { type: 'many-to-one', target: 'Quiz', joinColumn: { name: 'quiz_id' }, onDelete: 'CASCADE' },
+    attempts: { type: 'one-to-many', target: 'Attempt', inverseSide: 'session' },
   },
 })
 
@@ -101,6 +85,9 @@ export const Attempt = new EntitySchema({
     rollNumber: { type: 'varchar', length: 40, nullable: true },
     order: { type: 'jsonb' },
     answers: { type: 'jsonb', default: () => "'{}'" },
+    grades: { type: 'jsonb', default: () => "'{}'" },
+    currentQuestionPosition: { type: 'int', default: 0 },
+    questionEndsAt: { type: 'timestamptz', nullable: true },
     status: { type: 'varchar', length: 20, default: 'in-progress' },
     reason: { type: 'varchar', length: 100, nullable: true },
     score: { type: 'int', default: 0 },
@@ -111,12 +98,6 @@ export const Attempt = new EntitySchema({
     gradePublishedAt: { type: 'timestamptz', nullable: true },
   },
   relations: {
-    session: {
-      type: 'many-to-one',
-      target: 'Session',
-      inverseSide: 'attempts',
-      joinColumn: { name: 'session_id' },
-      onDelete: 'CASCADE',
-    },
+    session: { type: 'many-to-one', target: 'Session', inverseSide: 'attempts', joinColumn: { name: 'session_id' }, onDelete: 'CASCADE' },
   },
 })
