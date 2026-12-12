@@ -10,11 +10,8 @@ import { requireQuizWindow } from './quiz-schedule.js'
 
 const NAME_RULE = /^[\p{L}\s]{3,50}$/u
 const ANTI_CHEAT_REASONS = new Set([
-  'Tab changed or window minimized',
-  'Switched to another window',
-  'Left fullscreen',
-  'Screen size was changed',
-  'Page reloaded',
+  'Tab changed or window minimized', 'Switched to another window', 'Left fullscreen',
+  'Screen size was changed', 'Page reloaded',
 ])
 
 export const attemptsRouter = Router()
@@ -34,37 +31,40 @@ attemptsRouter.post('/start', async (req, res) => {
     const now = Date.now()
     requireQuizWindow(quiz, now)
     const isLive = quiz.mode === 'live'
-    if (isLive && session.livePhase === 'question') {
-      throw new HttpError(409, 'This live quiz has already started')
-    }
+    if (isLive && session.livePhase === 'question') throw new HttpError(409, 'This live quiz has already started')
     if (!quiz.questions.length) throw new HttpError(400, 'This quiz has no questions')
 
     const duplicates = await manager.query(
       `SELECT a.id FROM attempts a JOIN sessions s ON s.id = a.session_id
-       WHERE s.quiz_id = $1 AND a."rollNumber" = $2 LIMIT 1`,
-      [quiz.id, rollNumber],
+       WHERE s.quiz_id = $1 AND a."rollNumber" = $2 LIMIT 1`, [quiz.id, rollNumber],
     )
     if (duplicates.length) throw new HttpError(409, 'This roll number has already attempted this quiz')
 
     const questions = isLive ? [...quiz.questions].sort((a, b) => a.position - b.position) : shuffle(quiz.questions)
-    const order = questions.map(({ id }) => ({ id, options: shuffle([0, 1, 2, 3]) }))
+    const order = questions.map((question) => ({
+      id: question.id,
+      options: (question.type || 'mcq') === 'mcq' ? shuffle([0, 1, 2, 3]) : [],
+    }))
+    const totalMarks = questions.reduce((sum, question) => sum + (question.marks || 1), 0)
+    const plannedSeconds = questions.reduce((sum, question) => sum + (question.seconds || quiz.secondsPerQuestion), 0)
+    const durationMs = (quiz.durationSeconds ? quiz.durationSeconds : plannedSeconds) * 1000
+    const endsAt = new Date(Math.min(now + durationMs, quiz.closesAt?.getTime() ?? Infinity))
+    const firstQuestion = questions[0]
+    const questionEndsAt = !isLive && firstQuestion.seconds
+      ? new Date(Math.min(now + firstQuestion.seconds * 1000, endsAt.getTime()))
+      : null
     return manager.getRepository(Attempt).save({
-      studentName: name,
-      rollNumber,
-      order,
-      answers: {},
+      studentName: name, rollNumber, order, answers: {}, grades: {},
+      currentQuestionPosition: 0, questionEndsAt,
       status: isLive ? 'waiting' : 'in-progress',
-      total: questions.length,
-      startedAt: new Date(now),
-      endsAt: new Date(Math.min(now + questions.length * quiz.secondsPerQuestion * 1000, quiz.closesAt?.getTime() ?? Infinity)),
-      session,
+      total: totalMarks, startedAt: new Date(now), endsAt, session,
     })
   })
 
   const attemptToken = jwt.sign(
     { kind: 'attempt', attemptId: attempt.id },
     process.env.JWT_SECRET,
-    { expiresIn: attempt.session.quiz.gradingMode === 'evaluation' ? '7d' : '12h', algorithm: 'HS256' },
+    { expiresIn: attempt.session.quiz.gradingMode === 'evaluation' || attempt.session.quiz.questions.some((question) => (question.type || 'mcq') !== 'mcq') ? '7d' : '12h', algorithm: 'HS256' },
   )
   if (attempt.status === 'waiting') req.app.get('liveChanged')(code)
   res.status(201).json({ ...attemptView(attempt), attemptToken })
@@ -72,11 +72,8 @@ attemptsRouter.post('/start', async (req, res) => {
 
 attemptsRouter.use((req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]
-  try {
-    req.attemptId = verifyAttemptToken(token)
-  } catch {
-    throw new HttpError(401, 'Invalid attempt token')
-  }
+  try { req.attemptId = verifyAttemptToken(token) }
+  catch { throw new HttpError(401, 'Invalid attempt token') }
   next()
 })
 
@@ -95,29 +92,71 @@ attemptsRouter.get('/me', async (req, res) => {
 })
 
 attemptsRouter.put('/answer', async (req, res) => {
-  const { questionId, optionIndex } = req.body || {}
+  const { questionId, optionIndex, textAnswer } = req.body || {}
   if (!Number.isInteger(questionId)) throw new HttpError(400, 'Invalid question')
-  if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) {
-    throw new HttpError(400, 'Invalid option')
-  }
   const failure = await withAttempt(req.attemptId, async (manager, attempt) => {
     if (attempt.status !== 'in-progress') return 'This quiz is not accepting answers'
     const session = attempt.session
-    requireQuizWindow(session.quiz)
-    if (session.quiz.mode === 'live') {
+    const quiz = session.quiz
+    requireQuizWindow(quiz)
+    const question = quiz.questions.find((item) => item.id === questionId)
+    if (!question) throw new HttpError(400, 'Unknown question')
+    const type = question.type || 'mcq'
+    if (type === 'mcq') {
+      if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex > 3) throw new HttpError(400, 'Choose a valid option')
+    } else {
+      if (typeof textAnswer !== 'string' || textAnswer.length > 30000) throw new HttpError(400, 'Enter a valid written answer')
+      const wordCount = textAnswer.trim() ? textAnswer.trim().split(/\s+/).length : 0
+      if (question.maxWords && wordCount > question.maxWords) throw new HttpError(400, `This answer exceeds the ${question.maxWords}-word limit`)
+    }
+
+    if (quiz.mode === 'live') {
       const item = attempt.order[session.liveQuestion]
       if (session.livePhase !== 'question' || item?.id !== questionId || Date.now() >= session.liveEndsAt.getTime()) {
         return 'This question is no longer accepting answers'
       }
-    } else if (!attempt.order.some((item) => item.id === questionId)) {
-      throw new HttpError(400, 'Unknown question')
+    } else {
+      const timedQuestions = attempt.order.some((item) => {
+        const q = quiz.questions.find((candidate) => candidate.id === item.id)
+        return Boolean(q?.seconds)
+      })
+      if (timedQuestions && attempt.order[attempt.currentQuestionPosition || 0]?.id !== questionId) {
+        return 'Answer the current question before moving on'
+      }
+      if (timedQuestions && attempt.questionEndsAt && Date.now() >= attempt.questionEndsAt.getTime()) {
+        return 'This question timer has ended'
+      }
+      if (!attempt.order.some((item) => item.id === questionId)) throw new HttpError(400, 'Unknown question')
     }
 
-    const answers = { ...attempt.answers, [questionId]: optionIndex }
+    const answers = { ...attempt.answers, [questionId]: type === 'mcq' ? optionIndex : textAnswer.trim() }
     await manager.getRepository(Attempt).update(attempt.id, { answers })
   })
   if (failure) throw new HttpError(409, failure)
   res.json({ saved: true })
+})
+
+attemptsRouter.post('/next', async (req, res) => {
+  const data = await withAttempt(req.attemptId, async (manager, attempt) => {
+    const quiz = attempt.session.quiz
+    if (attempt.status !== 'in-progress' || quiz.mode !== 'exam') throw new HttpError(409, 'This attempt cannot advance')
+    const position = attempt.currentQuestionPosition || 0
+    if (!quiz.questions.some((question) => question.seconds)) throw new HttpError(409, 'This quiz does not use individual question timers')
+    if (position >= attempt.order.length - 1) throw new HttpError(409, 'This is the final question')
+    const nextPosition = position + 1
+    const nextQuestion = quiz.questions.find((question) => question.id === attempt.order[nextPosition].id)
+    const now = Date.now()
+    const questionEndsAt = nextQuestion.seconds
+      ? new Date(Math.min(now + nextQuestion.seconds * 1000, attempt.endsAt.getTime()))
+      : null
+    await manager.getRepository(Attempt).update(attempt.id, {
+      currentQuestionPosition: nextPosition, questionEndsAt,
+    })
+    attempt.currentQuestionPosition = nextPosition
+    attempt.questionEndsAt = questionEndsAt
+    return attemptView(attempt)
+  })
+  res.json(data)
 })
 
 attemptsRouter.post('/submit', async (req, res) => {
@@ -127,17 +166,11 @@ attemptsRouter.post('/submit', async (req, res) => {
     const reason = req.body?.reason
     if (attempt.status === 'waiting') throw new HttpError(409, 'The teacher has not started the quiz')
     const antiCheat = quiz.antiCheat && ANTI_CHEAT_REASONS.has(reason)
-    if (quiz.mode === 'live' && !antiCheat) {
-      throw new HttpError(409, 'The teacher will finish the live quiz')
-    }
+    if (quiz.mode === 'live' && !antiCheat) throw new HttpError(409, 'The teacher will finish the live quiz')
     const expired = quiz.mode === 'exam' && Date.now() >= attempt.endsAt.getTime()
     if (!expired && reason === 'Time is up') throw new HttpError(409, 'The quiz timer is still running')
-    await finalize(
-      manager,
-      attempt,
-      expired ? 'Time is up' : antiCheat ? reason : 'Submitted by student',
-      expired ? attempt.endsAt : new Date(),
-    )
+    await finalize(manager, attempt, expired ? 'Time is up' : antiCheat ? reason : 'Submitted by student',
+      expired ? attempt.endsAt : new Date())
     return { ...resultView(attempt), code: quiz.mode === 'live' ? attempt.session.code : undefined }
   })
   if (data.code) req.app.get('liveChanged')(data.code)

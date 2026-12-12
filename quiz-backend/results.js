@@ -20,8 +20,7 @@ async function withTeacherQuiz(req, action, lock = 'pessimistic_read') {
       .getOne()
     if (!quiz) throw new HttpError(404, 'Quiz not found')
     quiz.questions = await manager.getRepository(Question).find({
-      where: { quiz: { id } },
-      order: { position: 'ASC' },
+      where: { quiz: { id } }, order: { position: 'ASC' },
     })
     return action(manager, quiz)
   })
@@ -30,15 +29,10 @@ async function withTeacherQuiz(req, action, lock = 'pessimistic_read') {
 function attemptResult(attempt, quiz) {
   const grading = gradeSummary(attempt, quiz)
   return {
-    id: attempt.id,
-    name: attempt.studentName,
-    status: attempt.status,
-    reason: attempt.reason,
-    score: grading?.correct ?? null,
-    grading,
-    total: attempt.total,
-    startedAt: attempt.startedAt,
-    submittedAt: attempt.submittedAt,
+    id: attempt.id, name: attempt.studentName, rollNumber: attempt.rollNumber,
+    status: attempt.status, reason: attempt.reason,
+    score: grading?.correct ?? null, grading, total: attempt.total,
+    startedAt: attempt.startedAt, submittedAt: attempt.submittedAt,
   }
 }
 
@@ -69,17 +63,17 @@ resultsRouter.get('/:quizId', async (req, res) => {
     return {
       quiz: {
         id: quiz.id, title: quiz.title, questionCount: quiz.questions.length, mode: quiz.mode,
-        gradingMode: quiz.gradingMode,
+        gradingMode: quiz.gradingMode, showResults: quiz.showResults !== false,
+        totalMarks: quiz.questions.reduce((sum, question) => sum + (question.marks || 1), 0),
       },
-      finishedCount: finished.length,
-      gradedCount: graded.length,
-      attempts: results,
+      finishedCount: finished.length, gradedCount: graded.length, attempts: results,
       analysis: quiz.questions.map((question) => ({
-        id: question.id,
-        text: question.text,
-        options: question.options,
+        id: question.id, text: question.text, type: question.type || 'mcq',
+        marks: question.marks || 1, options: question.options, expectedAnswer: question.expectedAnswer || '',
         correctIndex: question.correctIndex,
-        correctCount: graded.filter((attempt) => attempt.answers[question.id] === question.correctIndex).length,
+        correctCount: (question.type || 'mcq') === 'mcq'
+          ? graded.filter((attempt) => attempt.answers[question.id] === question.correctIndex).length
+          : null,
       })),
     }
   })
@@ -100,14 +94,16 @@ resultsRouter.get('/:quizId/attempts/:attemptId', async (req, res) => {
 })
 
 function readAnswerKey(body, questions) {
-  if (!Array.isArray(body?.answerKey) || body.answerKey.length !== questions.length) {
-    throw new HttpError(400, 'Choose one correct option for every question')
+  const mcq = questions.filter((question) => (question.type || 'mcq') === 'mcq')
+  const entries = body?.answerKey ?? []
+  if (!Array.isArray(entries) || entries.length !== mcq.length) {
+    throw new HttpError(400, 'Choose one correct option for every multiple-choice question')
   }
-  const answerKey = new Map(body.answerKey.map((entry) => [entry?.questionId, entry?.correctIndex]))
-  for (const question of questions) {
+  const answerKey = new Map(entries.map((entry) => [entry?.questionId, entry?.correctIndex]))
+  for (const question of mcq) {
     const index = answerKey.get(question.id)
     if (!Number.isInteger(index) || index < 0 || index >= question.options.length) {
-      throw new HttpError(400, 'Choose one valid correct option for every question')
+      throw new HttpError(400, 'Choose one valid correct option for every multiple-choice question')
     }
   }
   return answerKey
@@ -116,7 +112,6 @@ function readAnswerKey(body, questions) {
 resultsRouter.put('/:quizId/grades', async (req, res) => {
   const summary = await withTeacherQuiz(req, async (manager, quiz) => {
     const answerKey = readAnswerKey(req.body, quiz.questions)
-    // Freeze enrollment and wait for any concurrent submissions before grading.
     const sessions = await manager.query(
       'SELECT id, status FROM sessions WHERE quiz_id = $1 ORDER BY id FOR UPDATE', [quiz.id],
     )
@@ -125,8 +120,7 @@ resultsRouter.put('/:quizId/grades', async (req, res) => {
     }
     await manager.query(
       `SELECT a.id FROM attempts a JOIN sessions s ON a.session_id = s.id
-       WHERE s.quiz_id = $1 ORDER BY a.id FOR UPDATE OF a`,
-      [quiz.id],
+       WHERE s.quiz_id = $1 ORDER BY a.id FOR UPDATE OF a`, [quiz.id],
     )
     const attempts = await getAttempts(manager, quiz)
     if (attempts.some(({ status }) => ['waiting', 'in-progress'].includes(status))) {
@@ -135,17 +129,60 @@ resultsRouter.put('/:quizId/grades', async (req, res) => {
     const finished = attempts.filter(({ status }) => status === 'submitted')
     if (!finished.length) throw new HttpError(409, 'There are no submitted attempts to grade')
 
-    for (const question of quiz.questions) question.correctIndex = answerKey.get(question.id)
+    for (const question of quiz.questions) {
+      if ((question.type || 'mcq') === 'mcq') question.correctIndex = answerKey.get(question.id)
+    }
     await manager.getRepository(Question).save(quiz.questions)
+    const written = quiz.questions.filter((question) => (question.type || 'mcq') !== 'mcq')
     const gradePublishedAt = new Date()
-    await manager.getRepository(Attempt).save(finished.map((attempt) => ({
-      id: attempt.id, score: scoreAttempt(attempt, quiz), gradePublishedAt,
-    })))
-
+    for (const attempt of finished) {
+      const allWrittenGraded = written.every((question) => Object.hasOwn(attempt.grades || {}, String(question.id)))
+      const published = allWrittenGraded ? gradePublishedAt : null
+      await manager.getRepository(Attempt).update(attempt.id, {
+        score: scoreAttempt(attempt, quiz), gradePublishedAt: published,
+      })
+    }
     if (quiz.mode === 'exam') {
       await manager.getRepository(Session).update({ quiz: { id: quiz.id }, status: 'open' }, { status: 'closed' })
     }
-    return { gradedCount: finished.length }
+    return { gradedCount: finished.length, answerKeySaved: true }
   }, 'pessimistic_write')
   res.json(summary)
+})
+
+resultsRouter.put('/:quizId/attempts/:attemptId/grade', async (req, res) => {
+  const attemptId = Number(req.params.attemptId)
+  if (!Number.isInteger(attemptId) || attemptId < 1) throw new HttpError(400, 'Invalid attempt id')
+  const result = await withTeacherQuiz(req, async (manager, quiz) => {
+    const attempt = await manager.getRepository(Attempt).findOne({
+      where: { id: attemptId, status: 'submitted', session: { quiz: { id: quiz.id } } },
+    })
+    if (!attempt) throw new HttpError(404, 'Submitted attempt not found')
+    const written = quiz.questions.filter((question) => (question.type || 'mcq') !== 'mcq')
+    const entries = req.body?.grades
+    if (!Array.isArray(entries) || entries.length !== written.length) {
+      throw new HttpError(400, 'Grade every written-response question')
+    }
+    const byId = new Map(entries.map((entry) => [Number(entry?.questionId), entry]))
+    const grades = { ...(attempt.grades || {}) }
+    for (const question of written) {
+      const entry = byId.get(question.id)
+      const marksAwarded = Number(entry?.marksAwarded)
+      if (!entry || !Number.isInteger(marksAwarded) || marksAwarded < 0 || marksAwarded > (question.marks || 1)) {
+        throw new HttpError(400, 'Marks must be within each question’s mark range')
+      }
+      const feedback = typeof entry.feedback === 'string' ? entry.feedback.trim().slice(0, 2000) : ''
+      grades[String(question.id)] = { marksAwarded, feedback }
+    }
+    const mcqReady = quiz.gradingMode !== 'evaluation' ||
+      quiz.questions.filter((question) => (question.type || 'mcq') === 'mcq').every((question) => Number.isInteger(question.correctIndex))
+    const ready = mcqReady && written.every((question) => Object.hasOwn(grades, String(question.id)))
+    attempt.grades = grades
+    attempt.gradePublishedAt = ready ? new Date() : null
+    attempt.score = scoreAttempt(attempt, quiz)
+    await manager.getRepository(Attempt).save(attempt)
+    const grading = ready ? gradeSummary(attempt, quiz) : null
+    return { graded: ready, score: grading?.correct ?? null, total: attempt.total, grading }
+  }, 'pessimistic_write')
+  res.json(result)
 })

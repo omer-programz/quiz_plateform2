@@ -7,43 +7,55 @@ import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/use
 import AttemptResult from './AttemptResult'
 
 export default function LiveAttempt({ code, token, initialState }) {
-  const { state, setState, error, refresh } = useLiveState({
-    code, token, initialState, path: '/attempts/me', role: 'student',
-  })
+  const { state, setState, error, refresh } = useLiveState({ code, token, initialState, path: '/attempts/me', role: 'student' })
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [textAnswer, setTextAnswer] = useState('')
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
   const sending = useRef(null)
+  const textTimer = useRef(null)
+  const textPending = useRef(null)
   const submitting = useRef(false)
   const active = state.status === 'in-progress'
   const terminal = state.status === 'submitted' || state.status === 'cancelled'
   const secondsLeft = useSecondsLeft(state.endsAt, state.serverNow)
 
+  useEffect(() => {
+    if (state.question?.type !== 'mcq') setTextAnswer(typeof state.answer === 'string' ? state.answer : '')
+  }, [state.question?.id, state.answer, state.question?.type])
+
+  const saveText = useCallback(async (value) => {
+    if (!state.question?.id || !secondsLeft) return
+    textPending.current = null
+    setSaving(true)
+    const request = api('/attempts/answer', { method: 'PUT', token, body: { questionId: state.question.id, textAnswer: value } })
+    sending.current = request
+    try { await request; setState((previous) => ({ ...previous, answer: value })) }
+    catch (failure) { setMessage('Could not save your response. ' + failure.message); refresh() }
+    finally { sending.current = null; setSaving(false) }
+  }, [refresh, secondsLeft, setState, state.question?.id, token])
+
   const submit = useCallback(async (reason) => {
     if (submitting.current) return
     submitting.current = true
     try {
-      if (reason !== 'Page reloaded') await sending.current?.catch(() => {})
-      const result = await api('/attempts/submit', {
-        method: 'POST', body: { reason }, token, keepalive: true,
-      })
+      if (textTimer.current) clearTimeout(textTimer.current)
+      if (textPending.current !== null) await saveText(textPending.current)
+      await sending.current?.catch(() => {})
+      const result = await api('/attempts/submit', { method: 'POST', body: { reason }, token, keepalive: true })
       setState(result)
     } catch (failure) {
-      setMessage(failure.message)
-      submitting.current = false
-      refresh()
+      setMessage(failure.message); submitting.current = false; refresh()
     }
-  }, [refresh, setState, token])
+  }, [refresh, saveText, setState, token])
 
   useAntiCheat(active && state.antiCheat, submit)
-
   useEffect(() => {
     const update = () => setFullscreen(Boolean(document.fullscreenElement))
     document.addEventListener('fullscreenchange', update)
     return () => document.removeEventListener('fullscreenchange', update)
   }, [])
-
   useEffect(() => {
     if (active && state.antiCheat && fullscreenSupported() && !document.fullscreenElement) {
       const timer = setTimeout(() => submit('Left fullscreen'), 0)
@@ -51,79 +63,74 @@ export default function LiveAttempt({ code, token, initialState }) {
     }
     if (terminal) leaveFullscreen()
   }, [active, state.antiCheat, submit, terminal])
+  useEffect(() => () => { if (textTimer.current) clearTimeout(textTimer.current) }, [])
 
   async function saveOption(optionIndex) {
     if (sending.current || submitting.current || !secondsLeft) return
     const questionId = state.question.id
-    setSaving(true)
-    setMessage('')
+    setSaving(true); setMessage('')
     const request = api('/attempts/answer', { method: 'PUT', token, body: { questionId, optionIndex } })
     sending.current = request
-    try {
-      await request
-      setSelected({ questionId, optionIndex })
-    } catch (failure) {
-      setMessage('Could not save your answer. ' + failure.message)
-      refresh()
-    } finally {
-      sending.current = null
-      setSaving(false)
+    try { await request; setSelected({ questionId, optionIndex }) }
+    catch (failure) { setMessage('Could not save your answer. ' + failure.message); refresh() }
+    finally { sending.current = null; setSaving(false) }
+  }
+
+  function changeText(value) {
+    const words = value.trim() ? value.trim().split(/\s+/).length : 0
+    if (state.question?.maxWords && words > state.question.maxWords) {
+      setMessage('This response is limited to ' + state.question.maxWords + ' words.')
+      return
     }
+    setSaving(true)
+    setTextAnswer(value)
+    textPending.current = value
+    if (textTimer.current) clearTimeout(textTimer.current)
+    textTimer.current = setTimeout(() => {
+      if (textPending.current !== null) saveText(textPending.current)
+    }, 450)
   }
 
   if (terminal) return <AttemptResult result={state} token={token} />
-  if (error?.status === 401 || error?.status === 404) {
-    return (
-      <div className="join-card">
-        <QuizClassDetails quiz={state} />
-        <h1>Session Unavailable</h1>
-        <p className="error">{error.message}</p>
-        <Link className="link" to="/">Go to home</Link>
-      </div>
-    )
-  }
+  if (error?.status === 401 || error?.status === 404) return (
+    <div className="join-card"><QuizClassDetails quiz={state} /><h1>Session unavailable</h1><p className="error">{error.message}</p><Link className="link" to="/">Go to home</Link></div>
+  )
   const connectionMessage = error ? 'Connection interrupted. Reconnecting…' : message
-
-  if (!active || !state.question) {
-    return (
-      <div className="join-card">
-        <QuizClassDetails quiz={state} />
-        <h1>Waiting Room</h1>
-        <p>{state.quizTitle}</p>
-        <p role="status">Waiting for the teacher to start the quiz.</p>
-        {state.antiCheat && fullscreenSupported() && !fullscreen && (
-          <>
-            <p>Enter fullscreen before the teacher starts.</p>
-            <button onClick={() => document.documentElement.requestFullscreen().catch(() => setMessage('Fullscreen could not open. Try again.'))}>
-              Enter fullscreen
-            </button>
-          </>
-        )}
-        {connectionMessage && <p className="error" role="alert">{connectionMessage}</p>}
-      </div>
-    )
-  }
-
-  const answer = selected?.questionId === state.question.id ? selected.optionIndex : state.answer
-  return (
-    <div className="join-card wide">
-      <QuizClassDetails quiz={state} />
-      <div className="quiz-top">
-        <span>Question {state.questionNumber} of {state.total}</span>
-        <span className={secondsLeft <= 10 ? 'timer low' : 'timer'}>Time left: {secondsLeft}s</span>
-      </div>
-      <progress className="quiz-progress" aria-label="Question progress" value={state.questionNumber} max={state.total} />
-      <h2 key={state.question.id} className="question">{state.question.text}</h2>
-      {state.question.options.map((option, index) => (
-        <button key={option.index} className={answer === option.index ? 'option selected' : 'option'}
-          aria-pressed={answer === option.index} disabled={!secondsLeft || saving}
-          onClick={() => saveOption(option.index)}>
-          <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-          <span className="option-copy">{option.text}</span>
-        </button>
-      ))}
-      {!secondsLeft && <p className="hint" role="status">Time is up. Waiting for the teacher.</p>}
+  if (!active || !state.question) return (
+    <div className="join-card student-lobby"><QuizClassDetails quiz={state} /><span className="eyebrow">LIVE ASSESSMENT</span><h1>Waiting room</h1><p>{state.quizTitle}</p><p role="status">Your teacher will start the assessment shortly.</p>
+      {state.antiCheat && fullscreenSupported() && !fullscreen && <button onClick={() => document.documentElement.requestFullscreen().catch(() => setMessage('Fullscreen could not open. Try again.'))}>Enter fullscreen</button>}
       {connectionMessage && <p className="error" role="alert">{connectionMessage}</p>}
     </div>
+  )
+
+  const question = state.question
+  const answer = selected?.questionId === question.id ? selected.optionIndex : state.answer
+  const wordCount = textAnswer.trim() ? textAnswer.trim().split(/\s+/).length : 0
+  return (
+    <main className="join-card wide student-exam">
+      <header className="student-exam-head"><div><span className="eyebrow">LIVE ASSESSMENT</span><h1>{state.quizTitle}</h1></div><span className="student-live-pill"><i/> Live</span></header>
+      <div className="quiz-top"><span>Question {state.questionNumber} <span className="muted-inline">of {state.total}</span></span><span className={secondsLeft <= 10 ? 'timer low' : 'timer'}>Time left: {secondsLeft}s</span></div>
+      <progress className="quiz-progress" aria-label="Question progress" value={state.questionNumber} max={state.total} />
+      <div className="question-meta-line"><span>{question.type === 'mcq' ? 'MULTIPLE CHOICE' : question.type === 'short' ? 'SHORT ANSWER' : 'LONG ANSWER'}</span><span>{question.marks} marks</span></div>
+      <h2 key={question.id} className="question">{question.text}</h2>
+      {question.type === 'mcq' ? question.options.map((option, index) => (
+        <button key={option.index} className={answer === option.index ? 'option selected' : 'option'} aria-pressed={answer === option.index} disabled={!secondsLeft || saving}
+          onClick={() => saveOption(option.index)}><span className="option-letter">{String.fromCharCode(65 + index)}</span><span className="option-copy">{option.text}</span></button>
+      )) : (
+        <div className="written-answer-box">
+          <label htmlFor="live-written-answer">Your response</label>
+          <textarea id="live-written-answer" rows={question.type === 'short' ? 4 : 8} maxLength={30000} value={textAnswer}
+            placeholder="Write your answer here…" disabled={!secondsLeft || saving}
+            onChange={(event) => changeText(event.target.value)}
+            onBlur={() => { if (textPending.current !== null) saveText(textPending.current) }}
+            onPaste={(event) => { if (state.preventPaste) event.preventDefault() }}
+            onDrop={(event) => { if (state.preventPaste) event.preventDefault() }} />
+          <div className="written-answer-footer"><span>{wordCount}{question.maxWords ? ' / ' + question.maxWords : ''} words</span><span>{saving ? 'Saving…' : 'Auto-saved'}</span></div>
+          {state.preventPaste && <small className="paste-note">Clipboard paste is disabled.</small>}
+        </div>
+      )}
+      {!secondsLeft && <p className="hint" role="status">Time is up. Waiting for the teacher to continue.</p>}
+      {connectionMessage && <p className="error" role="alert">{connectionMessage}</p>}
+    </main>
   )
 }

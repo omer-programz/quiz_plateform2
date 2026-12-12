@@ -72,3 +72,19 @@ TypeORM initializes the database schema when the API starts. Test an existing Ne
 ## Project documents
 
 [Updated proposal](docs/PROJECT-PROPOSAL.md) · [Implementation and verification report](docs/PROJECT-REPORT.md)
+
+
+## Assessment Studio V3
+
+The assessment builder supports mixed question types:
+- Multiple-choice questions with automatic or teacher-set answer keys.
+- Short-answer and long-answer responses with optional word limits, marking guides, and per-question marks.
+- Optional per-question timers and an optional overall exam duration.
+- Teacher-controlled student result visibility and a setting to block clipboard paste in written-answer fields.
+- Written responses can be graded individually by the teacher with marks and feedback.
+
+New quiz and question fields are added by the existing TypeORM schema synchronization on backend startup. Existing quizzes remain multiple-choice by default, retain their current timing defaults, and continue using the existing teacher authentication and student join-code flow.
+
+The teacher workspace uses a responsive navigation shell with a compact mobile navigation bar. Student entry, exam, live assessment, submission and result screens use the same responsive visual system.
+
+For written-response questions, clipboard paste prevention is enforced in the browser interface. As with any browser-only restriction, it is a deterrent rather than a security boundary; submitted text is still validated and stored by the API.

@@ -7,9 +7,7 @@ export const EXAM_GRACE_MS = 3000
 
 export function verifyAttemptToken(token) {
   const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
-  if (payload.kind !== 'attempt' || !Number.isInteger(payload.attemptId)) {
-    throw new Error('Invalid attempt token')
-  }
+  if (payload.kind !== 'attempt' || !Number.isInteger(payload.attemptId)) throw new Error('Invalid attempt token')
   return payload.attemptId
 }
 
@@ -26,8 +24,7 @@ export async function lockSession(manager, code) {
   const rows = await manager.query('SELECT id FROM sessions WHERE code = $1 FOR UPDATE', [code])
   if (!rows.length) return null
   return manager.getRepository(Session).findOne({
-    where: { id: rows[0].id },
-    relations: { quiz: { questions: true, teacher: true } },
+    where: { id: rows[0].id }, relations: { quiz: { questions: true, teacher: true } },
   })
 }
 
@@ -35,31 +32,32 @@ export async function lockAttempt(manager, id) {
   const rows = await manager.query('SELECT id FROM attempts WHERE id = $1 FOR UPDATE', [id])
   if (!rows.length) return null
   return manager.getRepository(Attempt).findOne({
-    where: { id },
-    relations: { session: { quiz: { questions: true } } },
+    where: { id }, relations: { session: { quiz: { questions: true } } },
   })
 }
 
 export function questionView(question, item) {
-  return {
-    id: question.id,
-    text: question.text,
-    options: item.options.map((index) => ({ index, text: question.options[index] })),
+  const view = {
+    id: question.id, text: question.text, type: question.type || 'mcq',
+    marks: question.marks || 1, seconds: question.seconds ?? null, maxWords: question.maxWords ?? null,
   }
+  if (view.type === 'mcq') {
+    view.options = (item.options || []).map((index) => ({ index, text: question.options[index] }))
+  }
+  return view
 }
 
 export function resultView(attempt) {
   const quiz = attempt.session.quiz
-  const grading = gradeSummary(attempt, quiz)
+  const showResults = quiz.showResults !== false
+  const grading = showResults ? gradeSummary(attempt, quiz) : null
   return {
-    status: attempt.status,
-    reason: attempt.reason,
-    score: grading?.correct ?? null,
-    grading,
-    total: attempt.total,
-    quizTitle: quiz.title,
+    status: attempt.status, reason: attempt.reason,
+    score: showResults ? (grading?.correct ?? null) : null,
+    grading, total: attempt.total, quizTitle: quiz.title,
+    showResults, resultsHidden: !showResults,
     ...quizClassDetails(quiz),
-    ...(attempt.gradePublishedAt ? { review: reviewAnswers(attempt, quiz) } : {}),
+    ...(showResults && attempt.gradePublishedAt ? { review: reviewAnswers(attempt, quiz) } : {}),
   }
 }
 
@@ -72,11 +70,8 @@ export async function finalize(manager, attempt, reason, submittedAt = new Date(
 }
 
 export async function finalizeExpiredExam(manager, attempt) {
-  if (
-    attempt.status === 'in-progress' &&
-    attempt.session.quiz.mode === 'exam' &&
-    Date.now() >= attempt.endsAt.getTime() + EXAM_GRACE_MS
-  ) {
+  if (attempt.status === 'in-progress' && attempt.session.quiz.mode === 'exam' &&
+    Date.now() >= attempt.endsAt.getTime() + EXAM_GRACE_MS) {
     await finalize(manager, attempt, 'Time is up', attempt.endsAt)
   }
 }
@@ -87,24 +82,32 @@ export function attemptView(attempt) {
   const session = attempt.session
   const quiz = session.quiz
   const questions = new Map(quiz.questions.map((question) => [question.id, question]))
-  const common = { ...result, mode: quiz.mode, antiCheat: quiz.antiCheat, serverNow: Date.now() }
-
+  const common = {
+    ...result, mode: quiz.mode, antiCheat: quiz.antiCheat,
+    preventPaste: quiz.preventPaste !== false, serverNow: Date.now(),
+  }
   if (quiz.mode === 'live') {
     const active = attempt.status === 'in-progress' && session.livePhase === 'question'
     const item = active ? attempt.order[session.liveQuestion] : null
+    const question = item ? questions.get(item.id) : null
     return {
       ...common,
       questionNumber: active ? session.liveQuestion + 1 : null,
-      question: item ? questionView(questions.get(item.id), item) : null,
+      question: question ? questionView(question, item) : null,
       answer: item ? attempt.answers[String(item.id)] ?? null : null,
       endsAt: active ? session.liveEndsAt : null,
+      total: quiz.questions.length,
     }
   }
-
+  const orderedQuestions = attempt.order.map((item) => questionView(questions.get(item.id), item))
   return {
     ...common,
-    questions: attempt.order.map((item) => questionView(questions.get(item.id), item)),
+    questions: orderedQuestions,
     answers: attempt.answers,
+    currentQuestionPosition: attempt.currentQuestionPosition || 0,
+    questionEndsAt: attempt.questionEndsAt,
     endsAt: attempt.endsAt,
+    durationSeconds: quiz.durationSeconds,
+    total: attempt.total,
   }
 }

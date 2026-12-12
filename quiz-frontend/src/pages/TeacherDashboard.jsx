@@ -1,155 +1,100 @@
 import QuizClassDetails from './QuizClassDetails'
 import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSelector } from 'react-redux'
 import { api, clearLogin } from '../api'
 
 function TeacherDashboard() {
   const navigate = useNavigate()
-  const user = useSelector((state) => state.auth.user)
   const [quizzes, setQuizzes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
+  const [search, setSearch] = useState('')
 
-  const handleError = useCallback((err) => {
-    if (err.status === 401) {
-      clearLogin()
-      navigate('/teacher/login')
-      return
-    }
-    setError(err.message)
+  const handleError = useCallback((failure) => {
+    if (failure.status === 401) { clearLogin(); navigate('/teacher/login'); return }
+    setError(failure.message)
   }, [navigate])
 
   const loadQuizzes = useCallback(async () => {
     try {
       const data = await api('/quizzes', { auth: true })
-      setQuizzes(data.quizzes)
-      setError('')
-    } catch (err) {
-      handleError(err)
-    } finally {
-      setLoading(false)
-    }
+      setQuizzes(data.quizzes); setError('')
+    } catch (failure) { handleError(failure) }
+    finally { setLoading(false) }
   }, [handleError])
 
-  useEffect(() => {
-    Promise.resolve().then(loadQuizzes)
-  }, [loadQuizzes])
+  useEffect(() => { Promise.resolve().then(loadQuizzes) }, [loadQuizzes])
 
   async function startSession(quiz) {
-    if (quiz.mode === 'live' && quiz.joinCode) {
-      navigate('/teacher/live/' + quiz.joinCode)
-      return
-    }
+    if (quiz.mode === 'live' && quiz.joinCode) { navigate('/teacher/live/' + quiz.joinCode); return }
     setBusyId(quiz.id)
     try {
       const { code } = await api('/quizzes/' + quiz.id + '/session', { method: 'POST', auth: true })
       if (quiz.mode === 'live') navigate('/teacher/live/' + code)
       else await loadQuizzes()
-    } catch (err) {
-      handleError(err)
-    } finally {
-      setBusyId(null)
-    }
+    } catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
   }
 
   async function deleteQuiz(id) {
-    if (!window.confirm('Delete this quiz and all its data?')) return
+    if (!window.confirm('Delete this assessment and all its attempts?')) return
     setBusyId(id)
-    try {
-      await api('/quizzes/' + id, { method: 'DELETE', auth: true })
-      await loadQuizzes()
-    } catch (err) {
-      handleError(err)
-    } finally {
-      setBusyId(null)
-    }
+    try { await api('/quizzes/' + id, { method: 'DELETE', auth: true }); await loadQuizzes() }
+    catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
   }
 
-  function logout() {
-    clearLogin()
-    navigate('/teacher/login')
-  }
+  const visibleQuizzes = quizzes.filter((quiz) => (
+    (quiz.title + ' ' + (quiz.department || '') + ' ' + (quiz.classSection || '')).toLowerCase().includes(search.toLowerCase())
+  ))
+  const liveCount = quizzes.filter((quiz) => quiz.mode === 'live').length
+  const openCount = quizzes.filter((quiz) => quiz.joinCode).length
+  const totalQuestions = quizzes.reduce((sum, quiz) => sum + quiz.questionCount, 0)
 
   return (
-    <div className="join-card wide">
-      <h1>Teacher Dashboard</h1>
-      {user && <p className="hint">Logged in as {user.name}</p>}
-
-      {!loading && !error && (
-        <div className="dashboard-summary" aria-label="Quiz overview">
-          <div className="dashboard-stat"><strong>{quizzes.length}</strong><span>Total quizzes</span></div>
-          <div className="dashboard-stat"><strong>{quizzes.filter((quiz) => quiz.mode === 'live').length}</strong><span>Live quizzes</span></div>
-          <div className="dashboard-stat"><strong>{quizzes.filter((quiz) => quiz.joinCode).length}</strong><span>Open codes</span></div>
-        </div>
-      )}
-      <button onClick={() => navigate('/teacher/quiz/new')}>
-        + Create New Quiz
-      </button>
-
-      <h3>Your quizzes ({quizzes.length})</h3>
-      {loading && <p>Loading...</p>}
-      {error && <p className="error">{error}</p>}
-      {!loading && quizzes.length === 0 && (
-        <p>No quizzes yet. Create your first one!</p>
-      )}
-
-      {quizzes.map((quiz) => (
-        <div className="q-item" key={quiz.id}>
-          <div>
-            <strong>{quiz.title}</strong>
-            <QuizClassDetails quiz={quiz} />
-            {quiz.opensAt && (
-              <div className="q-answer">
-                {new Date(quiz.opensAt).toLocaleString()} – {new Date(quiz.closesAt).toLocaleString()}
-              </div>
-            )}
-            <div className="q-answer">
-              {quiz.questionCount} questions,{' '}
-              {quiz.mode === 'live' ? 'Live' : 'Exam'} mode
+    <main className="join-card wide dashboard-studio">
+      <header className="dashboard-heading">
+        <div><span className="eyebrow">YOUR TEACHING SPACE</span><h1>Assessment overview</h1><p>Plan, publish and review classroom assessments from one place.</p></div>
+        <button onClick={() => navigate('/teacher/quiz/new')}>＋ Create assessment</button>
+      </header>
+      <section className="dashboard-summary" aria-label="Assessment overview">
+        <div className="dashboard-stat"><span className="stat-icon">▦</span><strong>{quizzes.length}</strong><span>Total assessments</span></div>
+        <div className="dashboard-stat"><span className="stat-icon">◉</span><strong>{liveCount}</strong><span>Live assessments</span></div>
+        <div className="dashboard-stat"><span className="stat-icon">⌁</span><strong>{openCount}</strong><span>Active join codes</span></div>
+        <div className="dashboard-stat"><span className="stat-icon">☷</span><strong>{totalQuestions}</strong><span>Questions created</span></div>
+      </section>
+      <section className="dashboard-list-section">
+        <div className="question-list-head"><div><h2>Your assessments</h2><p>Manage existing quizzes or open a new classroom session.</p></div><span>{quizzes.length} total</span></div>
+        <label className="dashboard-search"><span>⌕</span><input type="search" placeholder="Search by title, department or class…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        {loading && <p role="status">Loading your assessments…</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {!loading && !error && visibleQuizzes.length === 0 && (
+          <div className="empty-questions"><span>＋</span><strong>{quizzes.length ? 'No matching assessments' : 'Your workspace is ready'}</strong><small>{quizzes.length ? 'Try another search term.' : 'Create your first assessment to get started.'}</small></div>
+        )}
+        {visibleQuizzes.map((quiz) => (
+          <article className="q-item dashboard-quiz-card" key={quiz.id}>
+            <div className="dashboard-quiz-icon">{quiz.mode === 'live' ? '◉' : '▤'}</div>
+            <div className="dashboard-quiz-copy">
+              <div className="question-list-tags"><span>{quiz.mode === 'live' ? 'LIVE CLASS' : 'SELF-PACED EXAM'}</span><span>{quiz.gradingMode === 'evaluation' ? 'TEACHER GRADED' : 'AUTO GRADING'}</span></div>
+              <strong>{quiz.title}</strong>
+              <QuizClassDetails quiz={quiz} />
+              <small>{quiz.questionCount} questions · {quiz.totalMarks ?? quiz.questionCount} marks · {quiz.durationSeconds ? Math.ceil(quiz.durationSeconds / 60) + ' min' : 'Flexible duration'}</small>
+              {quiz.opensAt && <small>{new Date(quiz.opensAt).toLocaleString()} – {new Date(quiz.closesAt).toLocaleString()}</small>}
+              {quiz.joinCode && <div className="dashboard-code-row">Join code <span className="code-badge">{quiz.joinCode}</span></div>}
             </div>
-            {quiz.joinCode && (
-              <div className="q-answer">
-                Join code: <span className="code-badge">{quiz.joinCode}</span>
-              </div>
-            )}
-          </div>
-          <div className="q-actions">
-            <button
-              className="small"
-              disabled={busyId === quiz.id}
-              onClick={() => startSession(quiz)}
-            >
-              {quiz.mode === 'live' ? (quiz.joinCode ? 'Open Live Session' : 'Open Live Lobby') : (quiz.joinCode ? 'New Code' : 'Start Session')}
-            </button>
-            <button
-              className="small"
-              onClick={() => navigate('/teacher/results/' + quiz.id)}
-            >
-              Results
-            </button>
-            {quiz.canEdit && (
-              <button className="small" onClick={() => navigate('/teacher/quiz/' + quiz.id + '/edit')}>Edit</button>
-            )}
-            <button
-              className="small remove"
-              disabled={busyId === quiz.id}
-              onClick={() => deleteQuiz(quiz.id)}
-            >
-              Delete
-            </button>
-          </div>
-        </div>
-      ))}
-
-      {user?.role === 'admin' && (
-        <button className="secondary" onClick={() => navigate('/admin')}>Admin panel</button>
-      )}
-      <button className="secondary" onClick={logout}>
-        Logout
-      </button>
-    </div>
+            <div className="q-actions dashboard-quiz-actions">
+              <button className="small" disabled={busyId === quiz.id} onClick={() => startSession(quiz)}>
+                {busyId === quiz.id ? 'Opening…' : quiz.mode === 'live' ? (quiz.joinCode ? 'Open live room' : 'Start live room') : (quiz.joinCode ? 'New join code' : 'Start session')}
+              </button>
+              <button className="small secondary" onClick={() => navigate('/teacher/results/' + quiz.id)}>Results</button>
+              {quiz.canEdit && <button className="small secondary" onClick={() => navigate('/teacher/quiz/' + quiz.id + '/edit')}>Edit</button>}
+              <button className="small remove" disabled={busyId === quiz.id} onClick={() => deleteQuiz(quiz.id)}>Delete</button>
+            </div>
+          </article>
+        ))}
+      </section>
+    </main>
   )
 }
 

@@ -3,28 +3,25 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { api, clearLogin } from '../api'
 import AnswerKeyEditor from './AnswerKeyEditor'
 import AnswerReview from './AnswerReview'
+import WrittenGradeEditor from './WrittenGradeEditor'
 import './results.css'
 import { gradePresentation } from '../gradePresentation'
 
 function formatTime(ms) {
   const total = Math.max(0, Math.round(ms / 1000))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return m + 'm ' + String(s).padStart(2, '0') + 's'
+  return Math.floor(total / 60) + 'm ' + String(total % 60).padStart(2, '0') + 's'
 }
-
-function statusOf(a) {
-  if (a.status === 'waiting') return 'Waiting'
-  if (a.status === 'cancelled') return 'Cancelled'
-  if (a.status === 'in-progress') return 'In progress'
-  if (['Submitted by student', 'Finished by teacher'].includes(a.reason)) return 'Submitted'
-  if (a.reason === 'Time is up') return 'Time up'
+function statusOf(attempt) {
+  if (attempt.status === 'waiting') return 'Waiting'
+  if (attempt.status === 'cancelled') return 'Cancelled'
+  if (attempt.status === 'in-progress') return 'In progress'
+  if (['Submitted by student', 'Finished by teacher'].includes(attempt.reason)) return 'Submitted'
+  if (attempt.reason === 'Time is up') return 'Time up'
   return 'Auto-submitted'
 }
-
-function timeTaken(a) {
-  if (a.status !== 'submitted' || !a.submittedAt) return '-'
-  return formatTime(new Date(a.submittedAt) - new Date(a.startedAt))
+function timeTaken(attempt) {
+  if (attempt.status !== 'submitted' || !attempt.submittedAt) return '-'
+  return formatTime(new Date(attempt.submittedAt) - new Date(attempt.startedAt))
 }
 
 function ResultsPage() {
@@ -40,19 +37,12 @@ function ResultsPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await api('/results/' + quizId, { auth: true })
-      setData(d)
-      setError('')
-    } catch (err) {
-      if (err.status === 401) {
-        clearLogin()
-        navigate('/teacher/login')
-        return
-      }
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
+      const response = await api('/results/' + quizId, { auth: true })
+      setData(response); setError('')
+    } catch (failure) {
+      if (failure.status === 401) { clearLogin(); navigate('/teacher/login'); return }
+      setError(failure.message)
+    } finally { setLoading(false) }
   }, [navigate, quizId])
 
   useEffect(() => {
@@ -60,7 +50,6 @@ function ResultsPage() {
     const id = setInterval(load, 10000)
     return () => clearInterval(id)
   }, [load])
-
   useEffect(() => () => reviewRequest.current?.abort(), [])
 
   function closeReview() {
@@ -72,213 +61,129 @@ function ResultsPage() {
     reviewRequest.current?.abort()
     const controller = new AbortController()
     reviewRequest.current = controller
-    setReview({ name: attempt.name })
+    setReview({ id: attempt.id, name: attempt.name })
     try {
-      const result = await api(`/results/${quizId}/attempts/${attempt.id}`, {
-        auth: true, signal: controller.signal,
-      })
-      if (!controller.signal.aborted) setReview(result)
-    } catch (err) {
-      if (!controller.signal.aborted) setReview({ name: attempt.name, error: err.message })
+      const result = await api(`/results/${quizId}/attempts/${attempt.id}`, { auth: true, signal: controller.signal })
+      if (!controller.signal.aborted) setReview({ ...result, review: result.review.map((answer) => ({ ...answer, expectedAnswer: data?.analysis.find((question) => question.id === answer.id)?.expectedAnswer || '' })) })
+    } catch (failure) {
+      if (!controller.signal.aborted) setReview({ id: attempt.id, name: attempt.name, error: failure.message })
     }
   }
 
   function onPublished(count) {
     closeReview()
     setEditingKey(false)
-    setPublication(`Grades published for ${count} ${count === 1 ? 'submission' : 'submissions'}.`)
+    setPublication(`MCQ answer key published for ${count} ${count === 1 ? 'submission' : 'submissions'}.`)
     load()
   }
 
-  if (loading) {
-    return (
-      <div className="join-card">
-        <h1>Loading...</h1>
-      </div>
-    )
+  async function onWrittenGradesSaved() {
+    const selected = review ? { id: review.id, name: review.name } : null
+    await load()
+    if (selected) await reviewStudent(selected)
   }
 
-  if (!data) {
-    return (
-      <div className="join-card">
-        <h1>Results</h1>
-        <p className="error">{error}</p>
-        <button onClick={() => navigate('/teacher/dashboard')}>Back to dashboard</button>
-      </div>
-    )
-  }
+  if (loading) return <div className="join-card"><h1>Loading results…</h1></div>
+  if (!data) return <div className="join-card"><h1>Results</h1><p className="error">{error}</p><button onClick={() => navigate('/teacher/dashboard')}>Back to dashboard</button></div>
 
-  const attempts = [...data.attempts].sort(
-    (a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name)
-  )
+  const attempts = [...data.attempts].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name))
   const graded = attempts.filter((attempt) => attempt.grading)
   const pending = data.finishedCount - graded.length
-  const autoCount = attempts.filter((a) => statusOf(a) === 'Auto-submitted').length
   const average = graded.length
-    ? (graded.reduce((sum, a) => sum + a.score, 0) / graded.length).toFixed(1) + ' / ' + data.quiz.questionCount
+    ? (graded.reduce((sum, attempt) => sum + attempt.score, 0) / graded.length).toFixed(1) + ' / ' + data.quiz.totalMarks
     : '—'
+  const writtenCount = data.analysis.filter((question) => question.type !== 'mcq').length
 
   function exportCsv() {
-    const rows = [
-      ['Rank', 'Name', 'Score', 'Total', 'Percent', 'Grade', 'Correct', 'Wrong',
-        'Unanswered', 'Grading status', 'Status', 'Reason', 'Time taken'],
-    ]
-    attempts.forEach((a, i) => {
-      const grade = a.grading
-      rows.push([
-        i + 1,
-        a.name,
-        a.score ?? '',
-        a.total,
-        grade ? grade.percent + '%' : '',
-        grade?.grade ?? '',
-        grade?.correct ?? '',
-        grade?.wrong ?? '',
-        grade?.unanswered ?? '',
-        grade ? 'Graded' : a.status === 'submitted' ? 'Pending' : '',
-        statusOf(a),
-        a.reason || '',
-        timeTaken(a),
-      ])
+    const rows = [['Rank', 'Name', 'Roll number', 'Score', 'Total marks', 'Percent', 'Grade',
+      'Marks earned', 'Wrong', 'Unanswered', 'Grading status', 'Status', 'Reason', 'Time taken']]
+    attempts.forEach((attempt, index) => {
+      const grade = attempt.grading
+      rows.push([index + 1, attempt.name, attempt.rollNumber || '', attempt.score ?? '', attempt.total,
+        grade ? grade.percent + '%' : '', grade?.grade ?? '', grade?.correct ?? '', grade?.wrong ?? '',
+        grade?.unanswered ?? '', grade ? 'Graded' : attempt.status === 'submitted' ? 'Pending' : '',
+        statusOf(attempt), attempt.reason || '', timeTaken(attempt)])
     })
-    const csv = rows
-      .map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(','))
-      .join('\n')
+    const csv = rows.map((row) => row.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(',')).join('\n')
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.href = url
-    link.download = data.quiz.title + '-results.csv'
-    link.click()
+    link.href = url; link.download = data.quiz.title + '-results.csv'; link.click()
     URL.revokeObjectURL(url)
   }
 
   return (
-    <div className="join-card results">
-      <h1>{data.quiz.title}: Results</h1>
-
-      <div className="stats">
-        <div className="stat">
-          <div className="stat-number">{attempts.length}</div>
-          <div className="stat-label">Students</div>
-        </div>
-        <div className="stat">
-          <div className="stat-number">{data.finishedCount}</div>
-          <div className="stat-label">Finished</div>
-        </div>
-        <div className="stat">
-          <div className="stat-number">{average}</div>
-          <div className="stat-label">Average score</div>
-        </div>
-        <div className="stat">
-          <div className="stat-number">{autoCount}</div>
-          <div className="stat-label">Auto-submitted</div>
-        </div>
+    <main className="join-card results results-studio">
+      <header className="results-heading">
+        <div><span className="eyebrow">ASSESSMENT STUDIO / REPORTS</span><h1>{data.quiz.title}</h1><p>Review student performance and evaluate submitted work.</p></div>
+        <span className="result-status-pill">{data.quiz.showResults ? 'Student results enabled' : 'Results hidden from students'}</span>
+      </header>
+      <div className="stats results-stats">
+        <div className="stat"><div className="stat-number">{attempts.length}</div><div className="stat-label">Students joined</div></div>
+        <div className="stat"><div className="stat-number">{data.finishedCount}</div><div className="stat-label">Submissions</div></div>
+        <div className="stat"><div className="stat-number">{average}</div><div className="stat-label">Average marks</div></div>
+        <div className="stat"><div className="stat-number">{pending}</div><div className="stat-label">Awaiting grading</div></div>
       </div>
-
-      <div className="toolbar">
-        <button className="small" onClick={load}>Refresh</button>
-        <button className="small" onClick={() => {
-          setPublication('')
-          setEditingKey(true)
-        }} disabled={!data.finishedCount || editingKey}>Evaluate &amp; grade</button>
-        <button className="small" onClick={exportCsv} disabled={attempts.length === 0}>
-          Download CSV
-        </button>
+      <div className="toolbar results-toolbar">
+        <button className="small secondary" onClick={load}>Refresh</button>
+        {data.quiz.gradingMode === 'evaluation' && data.analysis.some((question) => question.type === 'mcq') && <button className="small" onClick={() => { setPublication(''); setEditingKey(true) }} disabled={!data.finishedCount || editingKey}>Set MCQ answer key</button>}
+        <button className="small secondary" onClick={exportCsv} disabled={!attempts.length}>Download CSV</button>
       </div>
-      {pending > 0 && <p className="grade-status">{pending} {pending === 1 ? 'submission' : 'submissions'} awaiting grading.</p>}
+      {writtenCount > 0 && <p className="grade-status">{writtenCount} written-response question{writtenCount === 1 ? '' : 's'} require individual teacher grading.</p>}
+      {pending > 0 && <p className="grade-status">{pending} {pending === 1 ? 'submission is' : 'submissions are'} awaiting a complete grade.</p>}
       {publication && <p className="grade-status" role="status">{publication}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {editingKey && (
-        <AnswerKeyEditor quiz={data.quiz} questions={data.analysis}
-          onCancel={() => setEditingKey(false)} onPublished={onPublished} />
-      )}
+      {editingKey && <AnswerKeyEditor quiz={data.quiz} questions={data.analysis} onCancel={() => setEditingKey(false)} onPublished={onPublished} />}
 
-      <h3>Student results</h3>
-      {attempts.length === 0 ? (
-        <p>No student has attempted this quiz yet.</p>
-      ) : (
-        <div className="table-wrap student-table-wrap">
-          <table className="results-table student-results-table" role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col">#</th>
-                <th role="columnheader" scope="col">Name</th>
-                <th role="columnheader" scope="col">Score</th>
-                <th role="columnheader" scope="col">Grade</th>
-                <th role="columnheader" scope="col">Status</th>
-                <th role="columnheader" scope="col">Reason</th>
-                <th role="columnheader" scope="col">Time taken</th>
-                <th role="columnheader" scope="col">Answers</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {attempts.map((a, i) => {
-                const done = a.status === 'submitted'
-                const status = statusOf(a)
-                return (
-                  <tr key={a.id} role="row">
-                    <td role="cell" data-label="Rank">{i + 1}</td>
-                    <td role="cell" data-label="Name">{a.name}</td>
-                    <td role="cell" data-label="Score">{a.grading ? a.score + ' / ' + a.total : done ? <span className="badge pending">Pending</span> : '—'}</td>
-                    <td role="cell" data-label="Grade">{a.grading ? <span className={'grade-pill ' + gradePresentation(a.grading).className}>{a.grading.grade} · {a.grading.percent}% · {gradePresentation(a.grading).label}</span> : '—'}</td>
-                    <td role="cell" data-label="Status">
-                      <span className={'badge ' + status.replace(' ', '-').toLowerCase()}>
-                        {status}
-                      </span>
-                    </td>
-                    <td role="cell" data-label="Reason">{done && status === 'Auto-submitted' ? a.reason : '-'}</td>
-                    <td role="cell" data-label="Time taken">{timeTaken(a)}</td>
-                    <td role="cell" data-label="Answers">{done && <button className="small secondary" onClick={() => reviewStudent(a)} aria-label={'View answers for ' + a.name}>View</button>}</td>
+      <section className="results-section">
+        <div className="question-list-head"><h2>Student submissions</h2><span>{attempts.length} records</span></div>
+        {attempts.length === 0 ? <div className="empty-questions"><strong>No submissions yet</strong><small>Student attempts will appear here.</small></div> : (
+          <div className="table-wrap student-table-wrap">
+            <table className="results-table student-results-table">
+              <thead><tr><th>#</th><th>Student</th><th>Score</th><th>Grade</th><th>Status</th><th>Time</th><th>Answers</th></tr></thead>
+              <tbody>
+                {attempts.map((attempt, index) => {
+                  const done = attempt.status === 'submitted'
+                  const status = statusOf(attempt)
+                  return <tr key={attempt.id}>
+                    <td data-label="Rank">{index + 1}</td>
+                    <td data-label="Student"><strong>{attempt.name}</strong>{attempt.rollNumber && <small className="table-subtext">{attempt.rollNumber}</small>}</td>
+                    <td data-label="Score">{attempt.grading ? attempt.score + ' / ' + attempt.total : done ? <span className="badge pending">Pending</span> : '—'}</td>
+                    <td data-label="Grade">{attempt.grading ? <span className={'grade-pill ' + gradePresentation(attempt.grading).className}>{attempt.grading.grade} · {attempt.grading.percent}%</span> : '—'}</td>
+                    <td data-label="Status"><span className={'badge ' + status.replace(' ', '-').toLowerCase()}>{status}</span></td>
+                    <td data-label="Time">{timeTaken(attempt)}</td>
+                    <td data-label="Answers">{done && <button className="small secondary" onClick={() => reviewStudent(attempt)}>Review</button>}</td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {review && (
-        <section className="grade-status">
-          <div className="toolbar">
-            <h3>{review.name} — answers</h3>
-            <button className="small secondary" onClick={closeReview}>Close answers</button>
+                })}
+              </tbody>
+            </table>
           </div>
-          {review.error && <p className="error" role="alert">{review.error}</p>}
-          {!review.review && !review.error && <p role="status">Loading answers...</p>}
-          {review.grading && (
-            <p>{review.grading.correct} Correct · {review.grading.wrong} Wrong · {review.grading.unanswered} Unanswered</p>
-          )}
-          {review.review && <AnswerReview answers={review.review} />}
-        </section>
-      )}
+        )}
+      </section>
 
-      <h3>Question analysis</h3>
-      {graded.length === 0 ? (
-        <p>Analysis will appear after attempts are graded.</p>
-      ) : (
-        data.analysis.map((q, i) => {
-          const percent = Math.round((q.correctCount / graded.length) * 100)
-          return (
-            <div className="analysis-row" key={q.id}>
-              <div className="analysis-text">
-                {i + 1}. {q.text}
-              </div>
-              <div className="bar">
-                <div className="bar-fill" style={{ width: percent + '%' }}></div>
-              </div>
-              <div className="analysis-percent">
-                {percent}% ({q.correctCount}/{graded.length})
-              </div>
-            </div>
-          )
-        })
-      )}
+      {review && <section className="grade-status review-panel">
+        <div className="toolbar"><h2>{review.name} — submitted answers</h2><button className="small secondary" onClick={closeReview}>Close</button></div>
+        {review.error && <p className="error" role="alert">{review.error}</p>}
+        {!review.review && !review.error && <p role="status">Loading submitted answers…</p>}
+        {review.grading && <p><strong>{review.grading.correct} / {review.grading.totalMarks ?? review.total} marks</strong> · {review.grading.percent}% · Grade {review.grading.grade}</p>}
+        {review.review && <AnswerReview answers={review.review} />}
+        {review.review && <WrittenGradeEditor quizId={quizId} attempt={review} onSaved={onWrittenGradesSaved} />}
+      </section>}
 
-      <button className="secondary" onClick={() => navigate('/teacher/dashboard')}>
-        Back to dashboard
-      </button>
-    </div>
+      <section className="results-section">
+        <div className="question-list-head"><h2>Question analysis</h2><span>{data.analysis.length} questions</span></div>
+        {graded.length === 0 ? <p>Analysis will appear after all required grading is complete.</p> : data.analysis.map((question, index) => {
+          if (question.type !== 'mcq') return <div className="analysis-row" key={question.id}><div className="analysis-text">{index + 1}. {question.text}</div><span className="badge pending">Manual review · {question.marks} marks</span></div>
+          const percent = Math.round((question.correctCount / graded.length) * 100)
+          return <div className="analysis-row" key={question.id}>
+            <div className="analysis-text">{index + 1}. {question.text}</div>
+            <div className="bar"><div className="bar-fill" style={{ width: percent + '%' }} /></div>
+            <div className="analysis-percent">{percent}% ({question.correctCount}/{graded.length})</div>
+          </div>
+        })}
+      </section>
+      <button className="secondary" onClick={() => navigate('/teacher/dashboard')}>Back to dashboard</button>
+    </main>
   )
 }
 
