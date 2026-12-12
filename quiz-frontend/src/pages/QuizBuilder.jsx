@@ -158,7 +158,7 @@ function QuizBuilder({ quizId }) {
           title: title.trim(), department: department.trim(), classSection: classSection.trim(),
           opensAt: opening?.toISOString() ?? null, closesAt: closing?.toISOString() ?? null,
           mode, gradingMode, antiCheat, secondsPerQuestion: secs,
-          durationSeconds: duration, showResults, preventPaste,
+          durationSeconds: mode === 'exam' ? duration : null, showResults, preventPaste,
           questions: questions.map((question) => ({
             text: question.text, type: question.type, options: question.options,
             correct: gradingMode === 'evaluation' || question.type !== 'mcq' ? null : question.correct,
@@ -212,8 +212,9 @@ function QuizBuilder({ quizId }) {
           <label>Quiz mode<select value={mode} onChange={(event) => setMode(event.target.value)}><option value="exam">Exam — individual pace</option><option value="live">Live — teacher-led class</option></select></label>
           <label>Grading method<select value={gradingMode} onChange={(event) => setGradingMode(event.target.value)}><option value="automatic">Automatic MCQ grading</option><option value="evaluation">Teacher evaluates MCQs after submission</option></select></label>
           <label>Default question time (seconds)<input type="number" min="10" max="600" value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>
-          <label>Overall quiz time (minutes)<input type="number" min="1" max="1440" placeholder="Optional — use question times" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} /></label>
+          <label>Overall exam time (minutes)<input type="number" min="1" max="1440" placeholder="Optional — use question times" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} /></label>
         </div>
+        <p className="hint">The overall duration applies to self-paced exams. Live sessions use the individual question timers.</p>
         <div className="builder-toggle-list">
           <label className="setting-toggle"><input type="checkbox" checked={showResults} onChange={(event) => setShowResults(event.target.checked)} /><span><strong>Show results after attempt</strong><small>Students can see their score when grading is complete.</small></span><i>{showResults ? 'ON' : 'OFF'}</i></label>
           <label className="setting-toggle"><input type="checkbox" checked={preventPaste} onChange={(event) => setPreventPaste(event.target.checked)} /><span><strong>Prevent pasting in written answers</strong><small>Block clipboard paste inside short and long answer fields.</small></span><i>{preventPaste ? 'ON' : 'OFF'}</i></label>
