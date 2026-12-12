@@ -89,7 +89,6 @@ function ResultsPage() {
   const attempts = [...data.attempts].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name))
   const graded = attempts.filter((attempt) => attempt.grading)
   const pending = data.finishedCount - graded.length
-  const autoCount = attempts.filter((attempt) => statusOf(attempt) === 'Auto-submitted').length
   const average = graded.length
     ? (graded.reduce((sum, attempt) => sum + attempt.score, 0) / graded.length).toFixed(1) + ' / ' + data.quiz.totalMarks
     : '—'

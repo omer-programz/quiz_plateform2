@@ -38,7 +38,7 @@ export default function TeacherShell({ children }) {
       <div className="teacher-main">
         <header className="teacher-topbar">
           <div><span className="topbar-kicker">TEACHER WORKSPACE</span><strong>{onDashboard ? 'Overview' : onCreate ? 'Assessment builder' : 'Assessment workspace'}</strong></div>
-          <div className="topbar-user"><span className="topbar-dot"/><span>All changes are saved to your workspace</span><span className="user-avatar">{initial}</span></div>
+          <div className="topbar-user"><span className="topbar-dot"/><span>Manage your assessments in one place</span><span className="user-avatar">{initial}</span></div>
         </header>
         <div className="teacher-page">{children}</div>
         <nav className="teacher-mobile-nav" aria-label="Mobile teacher navigation">
