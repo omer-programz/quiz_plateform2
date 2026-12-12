@@ -23,7 +23,6 @@ test('mixed assessment scoring uses each question mark value', () => {
   assert.equal(scoreAttempt(attempt, quiz), 7)
   const summary = gradeSummary(attempt, quiz)
   assert.equal(summary.correct, 7)
-  assert.equal(summary.totalMarks, 10)
   assert.equal(summary.percent, 70)
   assert.equal(summary.grade, 'C')
   assert.equal(summary.unanswered, 0)

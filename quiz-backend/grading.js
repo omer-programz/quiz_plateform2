@@ -37,7 +37,6 @@ export function gradeSummary(attempt, quiz) {
     unanswered,
     percent: Number(percent.toFixed(2)),
     grade,
-    totalMarks,
   }
 }
 

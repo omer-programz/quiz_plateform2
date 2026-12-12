@@ -165,7 +165,7 @@ function ResultsPage() {
         <div className="toolbar"><h2>{review.name} — submitted answers</h2><button className="small secondary" onClick={closeReview}>Close</button></div>
         {review.error && <p className="error" role="alert">{review.error}</p>}
         {!review.review && !review.error && <p role="status">Loading submitted answers…</p>}
-        {review.grading && <p><strong>{review.grading.correct} / {review.grading.totalMarks} marks</strong> · {review.grading.percent}% · Grade {review.grading.grade}</p>}
+        {review.grading && <p><strong>{review.grading.correct} / {review.grading.totalMarks ?? review.total} marks</strong> · {review.grading.percent}% · Grade {review.grading.grade}</p>}
         {review.review && <AnswerReview answers={review.review} />}
         {review.review && <WrittenGradeEditor quizId={quizId} attempt={review} onSaved={onWrittenGradesSaved} />}
       </section>}
