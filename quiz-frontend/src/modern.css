@@ -1217,3 +1217,359 @@ body {
   .builder-visual-banner { min-height: 225px; }
   .student-exam { max-width: 1160px !important; }
 }
+
+
+/* Responsive correction: prevent flex/grid children from collapsing or escaping the viewport */
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+#root {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100svh;
+}
+
+.teacher-shell,
+.teacher-main,
+.teacher-page,
+.join-card,
+.dashboard-studio,
+.dashboard-heading,
+.dashboard-list-section,
+.quizora-dashboard-hero,
+.quizora-dashboard-copy {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 'anywhere' made flex min-content sizing collapse headings to one letter per line. */
+.join-card {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.dashboard-heading {
+  width: 100%;
+  align-items: center;
+  overflow-wrap: break-word;
+}
+
+.dashboard-heading > div {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.dashboard-heading h1,
+.dashboard-heading p {
+  max-width: 100%;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.dashboard-heading > button {
+  width: auto;
+  max-width: 100%;
+  min-width: 190px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.dashboard-summary {
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard-stat {
+  min-width: 0;
+  grid-template-columns: 38px minmax(0, 1fr);
+}
+
+.dashboard-stat > span:last-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.dashboard-search,
+.dashboard-search input,
+.dashboard-quiz-card,
+.dashboard-quiz-copy,
+.dashboard-quiz-actions {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 761px) and (max-width: 1000px) {
+  .teacher-shell {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .teacher-sidebar {
+    padding-inline: 12px;
+  }
+
+  .teacher-page {
+    padding: 18px 16px 36px;
+  }
+
+  .teacher-topbar {
+    padding-inline: 16px;
+  }
+
+  .teacher-page > .join-card {
+    padding: 22px;
+  }
+
+  .quizora-dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 205px);
+    gap: 10px;
+    padding: 20px;
+  }
+
+  .quizora-hero-art > .quizora-object {
+    width: min(100%, 200px);
+  }
+
+  .dashboard-heading {
+    gap: 16px;
+  }
+
+  .dashboard-heading > button {
+    min-width: 180px;
+    padding-inline: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  #root {
+    padding: max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+
+  .teacher-shell {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: calc(100svh - 16px);
+    overflow: hidden;
+  }
+
+  .teacher-main,
+  .teacher-page {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .teacher-topbar {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 12px;
+  }
+
+  .topbar-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .topbar-heading > div {
+    min-width: 0;
+  }
+
+  .topbar-user {
+    flex: 0 0 auto;
+  }
+
+  .teacher-page {
+    padding: 14px 10px calc(28px + env(safe-area-inset-bottom));
+  }
+
+  .teacher-page > .join-card,
+  .teacher-page > .join-card.dashboard-studio {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 18px 14px;
+  }
+
+  .dashboard-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 12px;
+  }
+
+  .dashboard-heading > div {
+    width: 100%;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .dashboard-heading > button {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    align-self: stretch;
+    white-space: normal;
+  }
+
+  .quizora-dashboard-hero {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(82px, 112px);
+    gap: 6px;
+    padding: 14px 11px;
+  }
+
+  .quizora-dashboard-copy {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .quizora-dashboard-copy h2,
+  .quizora-dashboard-copy p {
+    max-width: 100%;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .quizora-hero-art {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .quizora-hero-art > .quizora-object {
+    width: min(100%, 104px);
+  }
+
+  .hero-float-chip-one {
+    right: 2px;
+  }
+
+  .hero-float-chip-two {
+    left: 2px;
+  }
+
+  .dashboard-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-stat {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .dashboard-quiz-card {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .dashboard-quiz-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 430px) {
+  .teacher-page {
+    padding-inline: 9px;
+  }
+
+  .teacher-page > .join-card,
+  .teacher-page > .join-card.dashboard-studio {
+    padding-inline: 12px;
+  }
+
+  .dashboard-heading h1 {
+    font-size: clamp(24px, 7vw, 29px);
+    line-height: 1.12;
+  }
+
+  .dashboard-heading p {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .quizora-dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) 78px;
+    padding: 12px 10px;
+  }
+
+  .quizora-dashboard-copy h2 {
+    font-size: clamp(18px, 5.8vw, 22px);
+    line-height: 1.12;
+  }
+
+  .quizora-dashboard-copy p {
+    font-size: 9px;
+    line-height: 1.45;
+  }
+
+  .quizora-hero-art > .quizora-object {
+    width: 82px;
+  }
+
+  .hero-float-chip {
+    padding: 5px 6px;
+    font-size: 7px;
+  }
+
+  .hero-float-chip small {
+    font-size: 6px;
+  }
+
+  .hero-float-chip-one {
+    right: 1px;
+  }
+
+  .hero-float-chip-two {
+    left: 1px;
+  }
+
+  .dashboard-stat {
+    grid-template-columns: 28px minmax(0, 1fr);
+    padding: 10px 8px;
+  }
+
+  .dashboard-stat .stat-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .dashboard-stat > span:last-child {
+    font-size: 8px;
+    line-height: 1.25;
+  }
+}
+
+@media (max-width: 360px) {
+  .quizora-dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) 66px;
+  }
+
+  .quizora-hero-art > .quizora-object {
+    width: 70px;
+  }
+
+  .hero-float-chip-two {
+    display: none;
+  }
+
+  .dashboard-summary {
+    gap: 6px;
+  }
+
+  .dashboard-stat {
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 5px;
+    padding: 8px 6px;
+  }
+
+  .dashboard-stat .stat-icon {
+    width: 24px;
+    height: 24px;
+  }
+}
