@@ -110,23 +110,48 @@ function questionRows(questions, quizId) {
 
 router.get('/', async (req, res) => {
   try {
-    const quizzes = await AppDataSource.getRepository(Quiz).find({
-      where: { teacher: { id: req.user.id } },
-      relations: { questions: true },
-      order: { createdAt: 'DESC' },
-    })
-    const sessions = await AppDataSource.getRepository(Session).find({
-      where: { status: 'open', quiz: { teacher: { id: req.user.id } } },
-      relations: { quiz: true },
-      order: { id: 'DESC' },
-    })
-    const usedQuizzes = await AppDataSource.query(
-      `SELECT DISTINCT s.quiz_id FROM sessions s JOIN quizzes q ON q.id = s.quiz_id WHERE q.teacher_id = $1`,
-      [req.user.id],
-    )
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : ''
+    const quizRepo = AppDataSource.getRepository(Quiz)
+    const quizQuery = quizRepo.createQueryBuilder('quiz')
+      .leftJoinAndSelect('quiz.questions', 'question')
+      .where('quiz.teacher_id = :teacherId', { teacherId: req.user.id })
+      .orderBy('quiz.createdAt', 'DESC')
+      .addOrderBy('question.position', 'ASC')
+
+    if (search) {
+      quizQuery.andWhere(
+        "(LOWER(quiz.title) LIKE :term OR LOWER(COALESCE(quiz.department, '')) LIKE :term OR LOWER(COALESCE(quiz.classSection, '')) LIKE :term)",
+        { term: `%${search.toLowerCase()}%` },
+      )
+    }
+
+    const [quizzes, sessions, usedQuizzes, totalAssessments, liveAssessments, questionsCreated] = await Promise.all([
+      quizQuery.getMany(),
+      AppDataSource.getRepository(Session).find({
+        where: { status: 'open', quiz: { teacher: { id: req.user.id } } },
+        relations: { quiz: true },
+        order: { id: 'DESC' },
+      }),
+      AppDataSource.query(
+        `SELECT DISTINCT s.quiz_id FROM sessions s
+         JOIN quizzes q ON q.id = s.quiz_id
+         WHERE q.teacher_id = $1`,
+        [req.user.id],
+      ),
+      quizRepo.count({ where: { teacher: { id: req.user.id } } }),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live' } }),
+      AppDataSource.getRepository(Question).createQueryBuilder('question')
+        .innerJoin('question.quiz', 'quiz')
+        .where('quiz.teacher_id = :teacherId', { teacherId: req.user.id })
+        .getCount(),
+    ])
+
     const usedIds = new Set(usedQuizzes.map(({ quiz_id }) => quiz_id))
     const codes = new Map()
-    for (const session of sessions) if (!codes.has(session.quiz.id)) codes.set(session.quiz.id, session.code)
+    for (const session of sessions) {
+      if (!codes.has(session.quiz.id)) codes.set(session.quiz.id, session.code)
+    }
+
     res.json({
       quizzes: quizzes.map((q) => ({
         id: q.id, title: q.title, ...quizClassDetails(q), mode: q.mode,
@@ -135,6 +160,12 @@ router.get('/', async (req, res) => {
         questionCount: q.questions.length, totalMarks: q.questions.reduce((sum, question) => sum + (question.marks || 1), 0),
         joinCode: codes.get(q.id) || null, canEdit: !usedIds.has(q.id), createdAt: q.createdAt,
       })),
+      summary: {
+        totalAssessments,
+        liveAssessments,
+        activeJoinCodes: new Set(sessions.map((session) => session.quiz.id)).size,
+        questionsCreated,
+      },
     })
   } catch (err) {
     console.error(err)
@@ -243,6 +274,33 @@ router.post('/:id/session', async (req, res) => {
     throw new Error('Could not create a unique code')
   })
   res.status(201).json({ code })
+})
+
+router.post('/:id/session/close', async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+
+  const closedSessionId = await AppDataSource.transaction(async (manager) => {
+    const quizzes = await manager.query(
+      'SELECT id, mode FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE',
+      [id, req.user.id],
+    )
+    if (!quizzes.length) throw new HttpError(404, 'Assessment not found')
+    if (quizzes[0].mode === 'live') {
+      throw new HttpError(409, 'Finish a live session from its live room so enrolled students are finalized safely')
+    }
+
+    const sessions = await manager.query(
+      "SELECT id FROM sessions WHERE quiz_id = $1 AND status = 'open' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+      [id],
+    )
+    if (!sessions.length) throw new HttpError(409, 'This assessment has no active join code')
+
+    await manager.getRepository(Session).update(sessions[0].id, { status: 'closed' })
+    return sessions[0].id
+  })
+
+  res.json({ closed: true, sessionId: closedSessionId })
 })
 
 export default router

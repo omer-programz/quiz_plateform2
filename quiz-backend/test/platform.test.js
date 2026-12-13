@@ -98,6 +98,44 @@ test('teacher can edit a quiz until its first session opens', async () => {
   await api.put('/api/quizzes/' + id).auth(teacher.token, auth).send(update).expect(409)
   const { body: list } = await api.get('/api/quizzes').auth(teacher.token, auth).expect(200)
   assert.equal(list.quizzes.find((quiz) => quiz.id === id).canEdit, false)
+  assert.ok(list.summary.totalAssessments >= 1)
+  assert.ok(list.summary.questionsCreated >= 1)
+  assert.equal(typeof list.summary.activeJoinCodes, 'number')
+
+  const { body: searched } = await api.get('/api/quizzes?search=Edited%20Quiz').auth(teacher.token, auth).expect(200)
+  assert.deepEqual(searched.quizzes.map((quiz) => quiz.id), [id])
+  assert.equal(searched.summary.totalAssessments, list.summary.totalAssessments)
+})
+
+test('teacher can close an exam join code without interrupting enrolled attempts', async () => {
+  const auth = { type: 'bearer' }
+  const { quizId, code } = await createQuiz('exam')
+  const { body: student } = await startStudent(code, 'Existing Student').expect(201)
+
+  await api.post(`/api/quizzes/${quizId}/session/close`).auth(otherTeacher.token, auth).expect(404)
+  const { body: closed } = await api.post(`/api/quizzes/${quizId}/session/close`)
+    .auth(teacher.token, auth).expect(200)
+  assert.equal(closed.closed, true)
+
+  await api.get('/api/sessions/' + code).expect(404)
+  await startStudent(code, 'New Student').expect(404)
+
+  const firstQuestion = student.questions[0]
+  const sourceQuestion = questions.find((question) => question.text === firstQuestion.text)
+  const correctOption = firstQuestion.options.find((option) => option.text === sourceQuestion.options[sourceQuestion.correct]).index
+  await answer(student.attemptToken, firstQuestion.id, correctOption).expect(200)
+
+  const { body: submitted } = await api.post('/api/attempts/submit')
+    .auth(student.attemptToken, auth).send({ reason: 'Submitted by student' }).expect(200)
+  assert.equal(submitted.status, 'submitted')
+  assert.equal(submitted.score, 1)
+})
+
+test('live join codes must be finished through the live host workflow', async () => {
+  const auth = { type: 'bearer' }
+  const { quizId } = await createQuiz('live')
+  await api.post(`/api/quizzes/${quizId}/session/close`).auth(teacher.token, auth)
+    .expect(409)
 })
 
 test('exam enrollment, shuffled payload, scoring, repeat submission and ownership', async () => {
