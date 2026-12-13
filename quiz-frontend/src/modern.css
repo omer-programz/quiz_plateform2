@@ -1869,3 +1869,57 @@ body {
     flex: 1 1 auto;
   }
 }
+
+
+/* Final fix: prevent native search decoration from overlapping the custom icon */
+.teacher-page .dashboard-list-section .dashboard-search {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.teacher-page .dashboard-list-section .dashboard-search > span {
+  position: absolute;
+  top: 50%;
+  left: 18px;
+  z-index: 2;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.teacher-page .dashboard-list-section .dashboard-search > input[type="search"] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 12px 52px 12px 54px !important;
+  text-indent: 0 !important;
+  line-height: 1.4;
+}
+
+.teacher-page .dashboard-list-section .dashboard-search > input[type="search"]::-webkit-search-decoration,
+.teacher-page .dashboard-list-section .dashboard-search > input[type="search"]::-webkit-search-cancel-button,
+.teacher-page .dashboard-list-section .dashboard-search > input[type="search"]::-webkit-search-results-button,
+.teacher-page .dashboard-list-section .dashboard-search > input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+@media (max-width: 430px) {
+  .teacher-page .dashboard-list-section .dashboard-search > span {
+    left: 14px;
+  }
+
+  .teacher-page .dashboard-list-section .dashboard-search > input[type="search"] {
+    padding-left: 46px !important;
+    padding-right: 42px !important;
+  }
+}
