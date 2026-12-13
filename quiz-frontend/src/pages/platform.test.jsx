@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import AdminPage from './AdminPage'
+import TeacherDashboard from './TeacherDashboard'
 import JoinPage from './JoinPage'
 import ProtectedRoute from '../ProtectedRoute'
 import { clearLogin, saveLogin } from '../api'
@@ -69,5 +70,86 @@ describe('admin overview', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search accounts' }), { target: { value: 'alex@' } })
     expect(screen.queryByText('sam@example.com')).toBeNull()
     expect(screen.getByText('alex@example.com')).toBeTruthy()
+  })
+})
+
+
+describe('teacher assessment management', () => {
+  it('loads database summary and provides a first-assessment action', async () => {
+    saveLogin('teacher-token', { role: 'teacher' })
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      quizzes: [],
+      summary: {
+        totalAssessments: 3,
+        liveAssessments: 1,
+        activeJoinCodes: 2,
+        questionsCreated: 7,
+      },
+    })))
+    vi.stubGlobal('fetch', fetch)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/dashboard']}>
+        <Routes>
+          <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
+          <Route path="/teacher/quiz/new" element={<h1>Assessment builder</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Your workspace is ready')).toBeTruthy()
+    expect(screen.getByText('3 total')).toBeTruthy()
+    expect(screen.getByText('7')).toBeTruthy()
+    expect(fetch).toHaveBeenCalledWith('/api/quizzes', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer teacher-token' }),
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Create your first assessment/ }))
+    expect(await screen.findByRole('heading', { name: 'Assessment builder' })).toBeTruthy()
+  })
+
+  it('searches assessments through the authenticated backend endpoint', async () => {
+    saveLogin('teacher-token', { role: 'teacher' })
+    const summary = {
+      totalAssessments: 3,
+      liveAssessments: 1,
+      activeJoinCodes: 1,
+      questionsCreated: 7,
+    }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ quizzes: [], summary })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        quizzes: [{
+          id: 41,
+          title: 'Database Systems',
+          department: 'Computer Science',
+          classSection: 'BSCS-2A',
+          mode: 'exam',
+          gradingMode: 'automatic',
+          questionCount: 4,
+          totalMarks: 4,
+          durationSeconds: 600,
+          canEdit: true,
+          joinCode: null,
+        }],
+        summary,
+      })))
+    vi.stubGlobal('fetch', fetch)
+
+    render(
+      <MemoryRouter initialEntries={['/teacher/dashboard']}>
+        <Routes>
+          <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Your workspace is ready')).toBeTruthy()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search assessments' }), {
+      target: { value: 'Database' },
+    })
+
+    expect(await screen.findByText('Database Systems')).toBeTruthy()
+    expect(fetch).toHaveBeenLastCalledWith('/api/quizzes?search=Database', expect.any(Object))
   })
 })
