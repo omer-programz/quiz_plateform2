@@ -1,0 +1,27 @@
+name: Export Quizora source ZIP
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  package-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out final source
+        uses: actions/checkout@v4
+      - name: Create source ZIP
+        run: |
+          zip -r Quizora-final-updated.zip . \
+            -x ".git/*" "*/.git/*" \
+               "*/node_modules/*" "node_modules/*" \
+               ".env" ".env.*" "*/.env" "*/.env.*"
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quizora-final-updated
+          path: Quizora-final-updated.zip
+          if-no-files-found: error
+          retention-days: 3
