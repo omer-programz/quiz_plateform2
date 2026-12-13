@@ -6,6 +6,7 @@ import AnswerReview from './AnswerReview'
 import WrittenGradeEditor from './WrittenGradeEditor'
 import './results.css'
 import { gradePresentation } from '../gradePresentation'
+import QuizoraObject from './QuizoraObject'
 
 function formatTime(ms) {
   const total = Math.max(0, Math.round(ms / 1000))
@@ -114,8 +115,9 @@ function ResultsPage() {
 
   return (
     <main className="join-card results results-studio">
-      <header className="results-heading">
+      <header className="results-heading results-heading-3d">
         <div><span className="eyebrow">ASSESSMENT STUDIO / REPORTS</span><h1>{data.quiz.title}</h1><p>Review student performance and evaluate submitted work.</p></div>
+        <div className="results-heading-art"><QuizoraObject kind="trophy" /></div>
         <span className="result-status-pill">{data.quiz.showResults ? 'Student results enabled' : 'Results hidden from students'}</span>
       </header>
       <div className="stats results-stats">

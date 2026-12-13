@@ -4,6 +4,7 @@ import { api } from '../api'
 import AnswerReview from './AnswerReview'
 import './results.css'
 import { gradePresentation } from '../gradePresentation'
+import QuizoraObject from './QuizoraObject'
 
 export default function AttemptResult({ result: initialResult, token }) {
   const [refreshedResult, setRefreshedResult] = useState(null)
@@ -24,6 +25,7 @@ export default function AttemptResult({ result: initialResult, token }) {
   return (
     <div className={result.review ? 'join-card wide student-result' : 'join-card student-result'}>
       <span className="eyebrow">ASSESSMENT / SUBMISSION</span>
+      {!cancelled && <div className="submission-art"><QuizoraObject kind="trophy" /></div>}
       <div className="submission-icon">{cancelled ? '!' : '✓'}</div>
       <h1>{cancelled ? 'Live session cancelled' : 'Assessment submitted'}</h1>
       <p>{result.quizTitle}</p>

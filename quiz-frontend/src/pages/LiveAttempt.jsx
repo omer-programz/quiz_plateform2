@@ -5,6 +5,7 @@ import { api } from '../api'
 import { useLiveState, useSecondsLeft } from '../hooks/useLiveState'
 import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/useAntiCheat'
 import AttemptResult from './AttemptResult'
+import QuizoraObject from './QuizoraObject'
 
 export default function LiveAttempt({ code, token, initialState }) {
   const { state, setState, error, refresh } = useLiveState({ code, token, initialState, path: '/attempts/me', role: 'student' })
@@ -108,7 +109,7 @@ export default function LiveAttempt({ code, token, initialState }) {
   const wordCount = textAnswer.trim() ? textAnswer.trim().split(/\s+/).length : 0
   return (
     <main className="join-card wide student-exam">
-      <header className="student-exam-head"><div><span className="eyebrow">LIVE ASSESSMENT</span><h1>{state.quizTitle}</h1></div><span className="student-live-pill"><i/> Live</span></header>
+      <header className="student-exam-head"><div><span className="eyebrow">LIVE ASSESSMENT</span><h1>{state.quizTitle}</h1><p className="exam-subtitle">Follow the class pace and submit each response in time.</p></div><div className="exam-head-aside"><QuizoraObject kind="hourglass" /><span className="student-live-pill"><i/> Live</span></div></header>
       <div className="quiz-top"><span>Question {state.questionNumber} <span className="muted-inline">of {state.total}</span></span><span className={secondsLeft <= 10 ? 'timer low' : 'timer'}>Time left: {secondsLeft}s</span></div>
       <progress className="quiz-progress" aria-label="Question progress" value={state.questionNumber} max={state.total} />
       <div className="question-meta-line"><span>{question.type === 'mcq' ? 'MULTIPLE CHOICE' : question.type === 'short' ? 'SHORT ANSWER' : 'LONG ANSWER'}</span><span>{question.marks} marks</span></div>

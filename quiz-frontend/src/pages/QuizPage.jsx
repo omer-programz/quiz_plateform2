@@ -5,6 +5,7 @@ import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/use
 import LiveAttempt from './LiveAttempt'
 import AttemptResult from './AttemptResult'
 import QuizClassDetails from './QuizClassDetails'
+import QuizoraObject from './QuizoraObject'
 
 function QuizPage() {
   const { code } = useParams()
@@ -286,7 +287,7 @@ function QuizPage() {
 
   return (
     <main className="join-card wide student-exam">
-      <header className="student-exam-head"><div><span className="eyebrow">ASSESSMENT IN PROGRESS</span><h1>{quiz.title}</h1></div><span className="student-live-pill"><i/> In progress</span></header>
+      <header className="student-exam-head"><div><span className="eyebrow">ASSESSMENT IN PROGRESS</span><h1>{quiz.title}</h1><p className="exam-subtitle">Stay focused. Your progress is saved as you go.</p></div><div className="exam-head-aside"><QuizoraObject kind="hourglass" /><span className="student-live-pill"><i/> In progress</span></div></header>
       <div className="quiz-top"><span>Question {current + 1} <span className="muted-inline">of {quiz.questions.length}</span></span><div className="timer-group">{q.seconds && <span className={questionSecondsLeft <= 10 ? 'timer low' : 'timer'}>Question {qmm}:{qss}</span>}<span className={secondsLeft <= 30 ? 'timer low' : 'timer'}>Total {mm}:{ss}</span></div></div>
       <progress className="quiz-progress" aria-label="Question progress" value={current + 1} max={quiz.questions.length} />
       <div className="question-meta-line"><span>{q.type === 'mcq' ? 'MULTIPLE CHOICE' : q.type === 'short' ? 'SHORT ANSWER' : 'LONG ANSWER'}</span><span>{q.marks || 1} marks</span></div>

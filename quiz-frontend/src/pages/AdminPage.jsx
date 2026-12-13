@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table'
 import { api } from '../api'
 import './results.css'
+import QuizoraObject from './QuizoraObject'
 
 const columns = [
   { accessorKey: 'name', header: 'Name' },
@@ -37,8 +38,11 @@ export default function AdminPage() {
   }, [])
 
   return (
-    <div className="join-card results">
-      <h1>Admin Panel</h1>
+    <div className="join-card results admin-studio">
+      <header className="admin-hero">
+        <div><span className="eyebrow">QUIZORA / PLATFORM CONTROL</span><h1>Admin control centre</h1><p>Manage accounts, monitor platform activity and keep your assessment environment healthy.</p><span className="admin-health-pill"><i /> System operational</span></div>
+        <QuizoraObject kind="admin" />
+      </header>
       {!data && <p role="status">{error || 'Loading…'}</p>}
       {data && (
         <>
