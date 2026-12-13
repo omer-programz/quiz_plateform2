@@ -30,7 +30,6 @@ export default function TeacherShell({ children }) {
           <Link to="/teacher/quiz/new" className={onCreate ? 'active' : ''}><span className="nav-symbol">＋</span>Create assessment</Link>
           {user?.role === 'admin' && <Link to="/admin" className={active === '/admin' ? 'active' : ''}><span className="nav-symbol">⌘</span>Admin panel</Link>}
         </nav>
-        <div className="sidebar-tip"><span>✦</span><strong>Make learning count.</strong><small>Build better assessments with flexible question types and smart timing.</small></div>
         <div className="sidebar-user">
           <span className="user-avatar">{initial}</span>
           <span className="user-copy"><strong>{user?.name || 'Teacher'}</strong><small>{user?.email || 'Teacher account'}</small></span>
@@ -43,7 +42,7 @@ export default function TeacherShell({ children }) {
             <Link to="/teacher/dashboard" className="mobile-studio-brand" aria-label="Quizora home"><span>Q</span></Link>
             <div><span className="topbar-kicker">{onAdmin ? 'PLATFORM ADMINISTRATION' : 'TEACHER WORKSPACE'}</span><strong>{onDashboard ? 'Overview' : onCreate ? 'Assessment builder' : onAdmin ? 'Admin control centre' : 'Assessment workspace'}</strong></div>
           </div>
-          <div className="topbar-user"><span className="topbar-dot"/><span>Manage your assessments in one place</span><span className="user-avatar">{initial}</span></div>
+          <div className="topbar-user"><span className="user-avatar">{initial}</span></div>
         </header>
         <div className="teacher-page">{children}</div>
         <nav className={user?.role === 'admin' ? 'teacher-mobile-nav admin' : 'teacher-mobile-nav'} aria-label="Mobile teacher navigation">
