@@ -9,6 +9,7 @@ export default function TeacherShell({ children }) {
   const active = location.pathname
   const onDashboard = active === '/teacher/dashboard'
   const onCreate = active.includes('/teacher/quiz/')
+  const onAdmin = active === '/admin'
   const initial = (user?.name || 'T').trim().charAt(0).toUpperCase()
 
   function logout() {
@@ -21,7 +22,7 @@ export default function TeacherShell({ children }) {
       <aside className="teacher-sidebar">
         <Link to="/teacher/dashboard" className="studio-brand">
           <span className="studio-brand-mark">Q</span>
-          <span><strong>QuizFlow</strong><small>ASSESSMENT STUDIO</small></span>
+          <span><strong>Quizora</strong><small>ASSESSMENT STUDIO</small></span>
         </Link>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="sidebar-nav" aria-label="Teacher navigation">
@@ -38,7 +39,10 @@ export default function TeacherShell({ children }) {
       </aside>
       <div className="teacher-main">
         <header className="teacher-topbar">
-          <div><span className="topbar-kicker">TEACHER WORKSPACE</span><strong>{onDashboard ? 'Overview' : onCreate ? 'Assessment builder' : 'Assessment workspace'}</strong></div>
+          <div className="topbar-heading">
+            <Link to="/teacher/dashboard" className="mobile-studio-brand" aria-label="Quizora home"><span>Q</span></Link>
+            <div><span className="topbar-kicker">{onAdmin ? 'PLATFORM ADMINISTRATION' : 'TEACHER WORKSPACE'}</span><strong>{onDashboard ? 'Overview' : onCreate ? 'Assessment builder' : onAdmin ? 'Admin control centre' : 'Assessment workspace'}</strong></div>
+          </div>
           <div className="topbar-user"><span className="topbar-dot"/><span>Manage your assessments in one place</span><span className="user-avatar">{initial}</span></div>
         </header>
         <div className="teacher-page">{children}</div>

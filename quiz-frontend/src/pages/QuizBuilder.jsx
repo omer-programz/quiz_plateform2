@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, Link, useParams } from 'react-router-dom'
 import { api, clearLogin } from '../api'
 import './builder.css'
+import QuizoraObject from './QuizoraObject'
 
 function localDateTime(value) {
   if (!value) return ''
@@ -192,6 +193,17 @@ function QuizBuilder({ quizId }) {
         </div>
         <span className="builder-step-pill">01 <span> / 03</span></span>
       </header>
+
+      <section className="builder-visual-banner" aria-label="Assessment builder overview">
+        <div className="builder-visual-copy">
+          <span className="hero-eyebrow">YOUR CREATION WORKSPACE</span>
+          <h2>Build a smarter assessment.</h2>
+          <p>Bring question formats, individual timing and grading controls together in one clear workflow.</p>
+          <div className="builder-visual-tags"><span>MCQ</span><span>Short answer</span><span>Long answer</span></div>
+        </div>
+        <div className="builder-visual-art"><QuizoraObject kind="clipboard" /></div>
+        <div className="builder-visual-side"><strong>One question at a time.</strong><small>Set marks, time limits and marking guidance exactly where you need them.</small></div>
+      </section>
 
       <section className="builder-section">
         <div className="section-heading"><span className="section-number">01</span><div><h2>Assessment details</h2><p>Give your quiz a name and set the class schedule.</p></div></div>

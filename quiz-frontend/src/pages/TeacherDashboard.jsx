@@ -2,6 +2,7 @@ import QuizClassDetails from './QuizClassDetails'
 import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, clearLogin } from '../api'
+import QuizoraObject from './QuizoraObject'
 
 function TeacherDashboard() {
   const navigate = useNavigate()
@@ -58,6 +59,21 @@ function TeacherDashboard() {
         <div><span className="eyebrow">YOUR TEACHING SPACE</span><h1>Assessment overview</h1><p>Plan, publish and review classroom assessments from one place.</p></div>
         <button onClick={() => navigate('/teacher/quiz/new')}>＋ Create assessment</button>
       </header>
+      <section className="quizora-dashboard-hero" aria-label="Quizora assessment studio">
+        <div className="quizora-dashboard-copy">
+          <span className="hero-eyebrow">QUIZORA · ASSESSMENT STUDIO</span>
+          <h2>Make every assessment count.</h2>
+          <p>Create engaging quizzes, keep students on track, and turn classroom results into meaningful progress.</p>
+          <div className="hero-feature-pills"><span>✦ Flexible question types</span><span>◷ Smart timing</span><span>↗ Clear insights</span></div>
+        </div>
+        <div className="quizora-hero-art" aria-hidden="true">
+          <span className="hero-orbit hero-orbit-one" />
+          <span className="hero-orbit hero-orbit-two" />
+          <QuizoraObject kind="graduation" />
+          <span className="hero-float-chip hero-float-chip-one">+12% <small>class progress</small></span>
+          <span className="hero-float-chip hero-float-chip-two">✦ Ready to learn</span>
+        </div>
+      </section>
       <section className="dashboard-summary" aria-label="Assessment overview">
         <div className="dashboard-stat"><span className="stat-icon">▦</span><strong>{quizzes.length}</strong><span>Total assessments</span></div>
         <div className="dashboard-stat"><span className="stat-icon">◉</span><strong>{liveCount}</strong><span>Live assessments</span></div>
