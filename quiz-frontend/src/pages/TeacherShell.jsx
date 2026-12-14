@@ -1,11 +1,11 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { useAuth } from '../store'
 import { clearLogin } from '../api'
 
 export default function TeacherShell({ children }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const user = useSelector((state) => state.auth.user)
+  const user = useAuth((state) => state.auth.user)
   const active = location.pathname
   const onDashboard = active === '/teacher/dashboard'
   const onCreate = active.includes('/teacher/quiz/')
