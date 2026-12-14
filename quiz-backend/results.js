@@ -53,6 +53,27 @@ async function getAttempts(manager, quiz) {
   return attempts
 }
 
+async function publicationStatus(manager, quiz, attempts) {
+  const sessions = await manager.getRepository(Session).find({ where: { quiz: { id: quiz.id } } })
+  const submitted = attempts.filter((attempt) => attempt.status === 'submitted')
+  const active = attempts.filter((attempt) => ['waiting', 'in-progress'].includes(attempt.status))
+  const ungraded = submitted.filter((attempt) => !gradeSummary(attempt, quiz))
+  const openSessionCount = sessions.filter((session) => session.status === 'open').length
+  const blockers = []
+  if (!submitted.length) blockers.push('No completed submissions are available to publish yet.')
+  if (openSessionCount) blockers.push('Close all active quiz join codes before publishing results.')
+  if (active.length) blockers.push('Wait for all active students to submit or for their timers to finish.')
+  if (ungraded.length) blockers.push('Complete the answer key and all written-response grading before publishing.')
+  return {
+    canPublish: blockers.length === 0,
+    blockers,
+    openSessionCount,
+    activeCount: active.length,
+    ungradedCount: ungraded.length,
+    submittedCount: submitted.length,
+  }
+}
+
 resultsRouter.get('/:quizId', async (req, res) => {
   const data = await withTeacherQuiz(req, async (manager, quiz) => {
     const attempts = await getAttempts(manager, quiz)
@@ -60,13 +81,14 @@ resultsRouter.get('/:quizId', async (req, res) => {
     const results = attempts.map((attempt) => attemptResult(attempt, quiz))
     const gradedIds = new Set(results.filter((attempt) => attempt.grading).map((attempt) => attempt.id))
     const graded = finished.filter((attempt) => gradedIds.has(attempt.id))
+    const publication = await publicationStatus(manager, quiz, attempts)
     return {
       quiz: {
         id: quiz.id, title: quiz.title, questionCount: quiz.questions.length, mode: quiz.mode,
         gradingMode: quiz.gradingMode, showResults: quiz.showResults !== false,
         totalMarks: quiz.questions.reduce((sum, question) => sum + (question.marks || 1), 0),
       },
-      finishedCount: finished.length, gradedCount: graded.length, attempts: results,
+      finishedCount: finished.length, gradedCount: graded.length, attempts: results, publication,
       analysis: quiz.questions.map((question) => ({
         id: question.id, text: question.text, type: question.type || 'mcq',
         marks: question.marks || 1, options: question.options, expectedAnswer: question.expectedAnswer || '',
@@ -80,14 +102,41 @@ resultsRouter.get('/:quizId', async (req, res) => {
   res.json(data)
 })
 
-// Publication is independent of grading and can be changed after the first session opens.
+// Results are released only after every join code is closed and all submitted attempts are graded.
 resultsRouter.put('/:quizId/visibility', async (req, res) => {
   if (typeof req.body?.showResults !== 'boolean') throw new HttpError(400, 'Choose whether to show results')
   const showResults = req.body.showResults
-  await withTeacherQuiz(req, async (manager, quiz) => {
-    await manager.getRepository(Quiz).update(quiz.id, { showResults })
+  const result = await withTeacherQuiz(req, async (manager, quiz) => {
+    if (!showResults) {
+      await manager.getRepository(Quiz).update(quiz.id, { showResults: false })
+      return { showResults: false, publishedCount: 0 }
+    }
+
+    // Lock session and attempt rows so a student cannot join or submit between
+    // the readiness check and the publication transaction.
+    await manager.query(
+      'SELECT id, status FROM sessions WHERE quiz_id = $1 ORDER BY id FOR UPDATE',
+      [quiz.id],
+    )
+    await manager.query(
+      `SELECT a.id FROM attempts a JOIN sessions s ON a.session_id = s.id
+       WHERE s.quiz_id = $1 ORDER BY a.id FOR UPDATE OF a`, [quiz.id],
+    )
+    const attempts = await getAttempts(manager, quiz)
+    const readiness = await publicationStatus(manager, quiz, attempts)
+    if (!readiness.canPublish) throw new HttpError(409, readiness.blockers.join(' '))
+
+    const publishedAt = new Date()
+    const finished = attempts.filter((attempt) => attempt.status === 'submitted')
+    for (const attempt of finished) {
+      await manager.getRepository(Attempt).update(attempt.id, {
+        gradePublishedAt: attempt.gradePublishedAt || publishedAt,
+      })
+    }
+    await manager.getRepository(Quiz).update(quiz.id, { showResults: true })
+    return { showResults: true, publishedCount: finished.length }
   }, 'pessimistic_write')
-  res.json({ showResults })
+  res.json(result)
 })
 
 resultsRouter.get('/:quizId/attempts/:attemptId', async (req, res) => {

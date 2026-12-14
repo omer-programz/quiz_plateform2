@@ -34,6 +34,7 @@ function ResultsPage() {
   const [editingKey, setEditingKey] = useState(false)
   const [publication, setPublication] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [closingSession, setClosingSession] = useState(false)
   const [presenting, setPresenting] = useState(false)
   const [review, setReview] = useState(null)
   const [editingAttempt, setEditingAttempt] = useState(null)
@@ -69,11 +70,25 @@ function ResultsPage() {
   async function changeVisibility(showResults) {
     setPublishing(true); setError(''); setPublication('')
     try {
-      await api('/results/' + quizId + '/visibility', { method: 'PUT', auth: true, body: { showResults } })
-      setPublication(showResults ? 'Completed grades are now visible to students. Pending grades will appear when ready.' : 'Student results are now hidden.')
+      const result = await api('/results/' + quizId + '/visibility', {
+        method: 'PUT', auth: true, body: { showResults },
+      })
+      setPublication(showResults
+        ? `Results published successfully for ${result.publishedCount} completed ${result.publishedCount === 1 ? 'submission' : 'submissions'}. Students can now view their grades using their private results code.`
+        : 'Results hidden from students. You can publish them again when ready.')
       await load()
     } catch (failure) { setError(failure.message) }
     finally { setPublishing(false) }
+  }
+
+  async function closeJoinCode() {
+    setClosingSession(true); setError(''); setPublication('')
+    try {
+      await api('/quizzes/' + quizId + '/session/close', { method: 'POST', auth: true })
+      setPublication('Join code closed. Students who have already started can finish; publish results when all submissions are graded.')
+      await load()
+    } catch (failure) { setError(failure.message) }
+    finally { setClosingSession(false) }
   }
 
   function editStudent(attempt) {
@@ -173,7 +188,16 @@ function ResultsPage() {
               <h1>{data.quiz.title}</h1>
               <p>Class performance at a glance. This report refreshes automatically every 10 seconds.</p>
             </div>
-            <button className="classroom-exit" onClick={() => setPresenting(false)}>Exit presentation</button>
+            <div className="classroom-header-actions">
+              <button
+                className="classroom-publish"
+                onClick={() => changeVisibility(!data.quiz.showResults)}
+                disabled={publishing || (!data.quiz.showResults && !data.publication?.canPublish)}
+              >
+                {publishing ? 'Updating…' : data.quiz.showResults ? 'Hide student results' : 'Publish results'}
+              </button>
+              <button className="classroom-exit" onClick={() => setPresenting(false)}>Exit presentation</button>
+            </div>
           </div>
         </header>
 
@@ -228,6 +252,9 @@ function ResultsPage() {
             <p>{data.quiz.showResults
               ? 'Students can now view their published grades from the My Results page.'
               : 'Students can see that their submission was received. Their grades remain hidden until you publish them.'}</p>
+            {!data.quiz.showResults && !data.publication?.canPublish && <ul className="classroom-publication-blockers">
+              {(data.publication?.blockers || ['Refresh this report to check publication readiness.']).map((blocker) => <li key={blocker}>{blocker}</li>)}
+            </ul>}
             <div className="classroom-release-metrics">
               <div><strong>{pending}</strong><span>Awaiting grading</span></div>
               <div><strong>{activeCount}</strong><span>Still active</span></div>
@@ -277,13 +304,33 @@ function ResultsPage() {
       </div>
       <div className="toolbar results-toolbar">
         <button className="small secondary" onClick={load}>Refresh</button>
-        <button className="small" disabled={publishing} onClick={() => changeVisibility(!data.quiz.showResults)}>{publishing ? 'Updating…' : data.quiz.showResults ? 'Hide student results' : 'Publish student results'}</button>
+        {!data.quiz.showResults && data.publication?.openSessionCount > 0 && data.quiz.mode !== 'live' && (
+          <button className="small secondary" disabled={closingSession} onClick={closeJoinCode}>
+            {closingSession ? 'Closing join code…' : 'Close active join code'}
+          </button>
+        )}
+        <button
+          className="small"
+          disabled={publishing || (!data.quiz.showResults && !data.publication?.canPublish)}
+          onClick={() => changeVisibility(!data.quiz.showResults)}
+        >
+          {publishing ? 'Updating…' : data.quiz.showResults ? 'Hide student results' : 'Publish results to students'}
+        </button>
         <button className="small secondary" onClick={() => setPresenting(true)}>Present class results</button>
         {data.quiz.gradingMode === 'evaluation' && data.analysis.some((question) => question.type === 'mcq') && <button className="small" onClick={() => { setPublication(''); setEditingKey(true) }} disabled={!data.finishedCount || editingKey}>Set MCQ answer key</button>}
         <button className="small secondary" onClick={exportCsv} disabled={!attempts.length}>Download CSV</button>
       </div>
       {writtenCount > 0 && <p className="grade-status">{writtenCount} written-response question{writtenCount === 1 ? '' : 's'} require individual teacher grading.</p>}
       {pending > 0 && <p className="grade-status">{pending} {pending === 1 ? 'submission is' : 'submissions are'} awaiting a complete grade.</p>}
+      {!data.quiz.showResults && !data.publication?.canPublish && (
+        <div className="publication-readiness" role="status">
+          <strong>Results are not ready to publish yet.</strong>
+          <ul>{(data.publication?.blockers || ['Refresh to check whether results are ready.']).map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
+        </div>
+      )}
+      {!data.quiz.showResults && data.publication?.canPublish && (
+        <p className="publication-ready-note" role="status">All join codes are closed and every submission is graded. Results are ready to publish.</p>
+      )}
       {publication && <p className="grade-status" role="status">{publication}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {editingKey && <AnswerKeyEditor quiz={data.quiz} questions={data.analysis} onCancel={() => setEditingKey(false)} onPublished={onPublished} />}
