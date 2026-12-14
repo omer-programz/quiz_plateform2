@@ -33,6 +33,8 @@ function ResultsPage() {
   const [loading, setLoading] = useState(true)
   const [editingKey, setEditingKey] = useState(false)
   const [publication, setPublication] = useState('')
+  const [publishing, setPublishing] = useState(false)
+  const [presenting, setPresenting] = useState(false)
   const [review, setReview] = useState(null)
   const reviewRequest = useRef(null)
 
@@ -52,6 +54,23 @@ function ResultsPage() {
     return () => clearInterval(id)
   }, [load])
   useEffect(() => () => reviewRequest.current?.abort(), [])
+
+  useEffect(() => {
+    if (!presenting) return
+    const close = event => { if (event.key === 'Escape') setPresenting(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [presenting])
+
+  async function changeVisibility(showResults) {
+    setPublishing(true); setError(''); setPublication('')
+    try {
+      await api('/results/' + quizId + '/visibility', { method: 'PUT', auth: true, body: { showResults } })
+      setPublication(showResults ? 'Completed grades are now visible to students. Pending grades will appear when ready.' : 'Student results are now hidden.')
+      await load()
+    } catch (failure) { setError(failure.message) }
+    finally { setPublishing(false) }
+  }
 
   function closeReview() {
     reviewRequest.current?.abort()
@@ -95,6 +114,17 @@ function ResultsPage() {
     : '—'
   const writtenCount = data.analysis.filter((question) => question.type !== 'mcq').length
 
+  if (presenting) return <main className="classroom-results" aria-label="Classroom results presentation">
+    <header><div><span className="eyebrow">QUIZORA / CLASSROOM RESULTS</span><h1>{data.quiz.title}</h1><p>Live class summary · refreshed every 10 seconds</p></div><button className="secondary" onClick={() => setPresenting(false)}>Exit presentation</button></header>
+    <div className="stats results-stats"><div className="stat"><div className="stat-number">{data.finishedCount}</div><div className="stat-label">Submitted</div></div><div className="stat"><div className="stat-number">{graded.length}</div><div className="stat-label">Graded</div></div><div className="stat"><div className="stat-number">{average}</div><div className="stat-label">Average marks</div></div></div>
+    <section><h2>Grade distribution</h2>{['A','B','C','D','F'].map(grade => {
+      const count = graded.filter(a => a.grading.grade === grade).length
+      return <div className="classroom-grade-row" key={grade}><strong>{grade}</strong><progress value={count} max={Math.max(1, graded.length)} /><span>{count}</span></div>
+    })}<p>{pending} awaiting grading · {attempts.filter(a => ['waiting','in-progress'].includes(a.status)).length} still active</p></section>
+    <p>Students: open My results and enter your private results code and roll number. {data.quiz.showResults ? 'Published grades are available.' : 'Your teacher has not released results yet.'}</p>
+    {error && <p role="alert">{error}</p>}
+  </main>
+
   function exportCsv() {
     const rows = [['Rank', 'Name', 'Roll number', 'Score', 'Total marks', 'Percent', 'Grade',
       'Marks earned', 'Wrong', 'Unanswered', 'Grading status', 'Status', 'Reason', 'Time taken']]
@@ -128,6 +158,8 @@ function ResultsPage() {
       </div>
       <div className="toolbar results-toolbar">
         <button className="small secondary" onClick={load}>Refresh</button>
+        <button className="small" disabled={publishing} onClick={() => changeVisibility(!data.quiz.showResults)}>{publishing ? 'Updating…' : data.quiz.showResults ? 'Hide student results' : 'Publish student results'}</button>
+        <button className="small secondary" onClick={() => setPresenting(true)}>Present class results</button>
         {data.quiz.gradingMode === 'evaluation' && data.analysis.some((question) => question.type === 'mcq') && <button className="small" onClick={() => { setPublication(''); setEditingKey(true) }} disabled={!data.finishedCount || editingKey}>Set MCQ answer key</button>}
         <button className="small secondary" onClick={exportCsv} disabled={!attempts.length}>Download CSV</button>
       </div>

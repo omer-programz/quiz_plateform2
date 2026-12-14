@@ -133,9 +133,9 @@ function TeacherDashboard() {
           <h2>Make every assessment count.</h2>
           <p>Create engaging quizzes, keep students on track, and turn classroom results into meaningful progress.</p>
           <div className="hero-feature-pills">
-            <span>✦ Flexible question types</span>
-            <span>◷ Smart timing</span>
-            <span>↗ Clear insights</span>
+            <button type="button" onClick={() => navigate('/teacher/quiz/new#question-text')}>✦ Flexible question types</button>
+            <button type="button" onClick={() => navigate('/teacher/quiz/new#quiz-timing')}>◷ Smart timing</button>
+            <button type="button" onClick={() => navigate('/teacher/insights')}>↗ Clear insights</button>
           </div>
         </div>
         <div className="quizora-hero-art" aria-hidden="true">

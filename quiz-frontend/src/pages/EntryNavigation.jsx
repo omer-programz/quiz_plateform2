@@ -6,6 +6,7 @@ export default function EntryNavigation() {
       <NavLink to="/" end>
         <span aria-hidden="true">▤</span> Student
       </NavLink>
+      <NavLink to="/student/results" end><span aria-hidden="true">✓</span> My results</NavLink>
       <NavLink to="/teacher/login" end>
         <span aria-hidden="true">▦</span> Teacher
       </NavLink>

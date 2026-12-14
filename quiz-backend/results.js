@@ -80,6 +80,16 @@ resultsRouter.get('/:quizId', async (req, res) => {
   res.json(data)
 })
 
+// Publication is independent of grading and can be changed after the first session opens.
+resultsRouter.put('/:quizId/visibility', async (req, res) => {
+  if (typeof req.body?.showResults !== 'boolean') throw new HttpError(400, 'Choose whether to show results')
+  const showResults = req.body.showResults
+  await withTeacherQuiz(req, async (manager, quiz) => {
+    await manager.getRepository(Quiz).update(quiz.id, { showResults })
+  }, 'pessimistic_write')
+  res.json({ showResults })
+})
+
 resultsRouter.get('/:quizId/attempts/:attemptId', async (req, res) => {
   const id = Number(req.params.attemptId)
   if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid attempt id')

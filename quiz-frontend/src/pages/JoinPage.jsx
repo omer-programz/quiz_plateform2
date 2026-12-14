@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import EntryLayout from './EntryLayout'
+import { createHistoryCode, normalizeHistoryCode, validHistoryCode } from '../studentHistory'
 
 function JoinPage() {
   const [code, setCode] = useState('')
   const [rollNumber, setRollNumber] = useState('')
   const [name, setName] = useState('')
+  const [historyCode, setHistoryCode] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -28,6 +30,10 @@ function JoinPage() {
       setError('Enter a valid roll number')
       return
     }
+    if (historyCode.trim() && !validHistoryCode(historyCode)) {
+      setError('Enter your 32-character private results code, or leave it blank for a new one.')
+      return
+    }
     setError('')
     setLoading(true)
     try {
@@ -38,9 +44,10 @@ function JoinPage() {
         sessionStorage.removeItem(attemptKey)
         sessionStorage.removeItem(attemptKey + '-name')
         sessionStorage.removeItem(attemptKey + '-roll')
+        sessionStorage.removeItem(attemptKey + '-history')
       }
       if (!sessionStorage.getItem(attemptKey)) await api('/sessions/' + code)
-      navigate('/quiz/' + code, { state: { name: cleanName, rollNumber: roll } })
+      navigate('/quiz/' + code, { state: { name: cleanName, rollNumber: roll, historyCode: normalizeHistoryCode(historyCode) || createHistoryCode() } })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -95,12 +102,18 @@ function JoinPage() {
           value={rollNumber}
           onChange={(event) => setRollNumber(event.target.value)}
         />
+        <details className="history-optional"><summary>Already have a private results code?</summary>
+          <label className="join-label" htmlFor="join-history-code">Private results code (optional)</label>
+          <input id="join-history-code" type="password" autoComplete="off" spellCheck={false} maxLength={32} value={historyCode} onChange={e => setHistoryCode(e.target.value)} />
+          <small>Reuse your code with the same roll number to keep all your results together. Leave blank to create a new code.</small>
+        </details>
         {error && <p className="error" role="alert">{error}</p>}
 
         <button type="submit" disabled={loading}>
           {loading ? 'Checking...' : 'Join Quiz'}
         </button>
       </form>
+      <Link className="link" to="/student/results">Already submitted? View my results</Link>
     </EntryLayout>
   )
 }

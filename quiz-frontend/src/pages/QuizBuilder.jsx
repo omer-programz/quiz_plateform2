@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, Link, useParams } from 'react-router-dom'
+import { useNavigate, Link, useParams, useLocation } from 'react-router-dom'
 import { api, clearLogin } from '../api'
 import './builder.css'
 import QuizoraObject from './QuizoraObject'
@@ -14,6 +14,7 @@ const typeNames = { mcq: 'Multiple choice', short: 'Short answer', long: 'Long a
 
 function QuizBuilder({ quizId }) {
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const questionKey = useRef(0)
   const [title, setTitle] = useState('')
   const [department, setDepartment] = useState('')
@@ -25,7 +26,7 @@ function QuizBuilder({ quizId }) {
   const [antiCheat, setAntiCheat] = useState(true)
   const [seconds, setSeconds] = useState('60')
   const [durationMinutes, setDurationMinutes] = useState('')
-  const [showResults, setShowResults] = useState(true)
+  const [showResults, setShowResults] = useState(false)
   const [preventPaste, setPreventPaste] = useState(true)
   const [questions, setQuestions] = useState([])
   const [type, setType] = useState('mcq')
@@ -73,6 +74,18 @@ function QuizBuilder({ quizId }) {
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [navigate, quizId])
+
+  useEffect(() => {
+    if (loading || !editable || !['#question-text', '#quiz-timing'].includes(hash)) return
+    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'center' })
+    document.getElementById(hash.slice(1))?.focus?.({ preventScroll: true })
+  }, [hash, loading, editable])
+
+  function chooseQuestionType(value) {
+    setType(value)
+    document.getElementById('question-text')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    document.getElementById('question-text')?.focus?.({ preventScroll: true })
+  }
 
   const totalMarks = useMemo(() => questions.reduce((sum, question) => sum + Number(question.marks || 1), 0), [questions])
   const totalQuestionSeconds = useMemo(() => questions.reduce((sum, question) => sum + Number(question.seconds || seconds || 0), 0), [questions, seconds])
@@ -199,7 +212,7 @@ function QuizBuilder({ quizId }) {
           <span className="hero-eyebrow">YOUR CREATION WORKSPACE</span>
           <h2>Build a smarter assessment.</h2>
           <p>Bring question formats, individual timing and grading controls together in one clear workflow.</p>
-          <div className="builder-visual-tags"><span>MCQ</span><span>Short answer</span><span>Long answer</span></div>
+          <div className="builder-visual-tags">{[['mcq', 'MCQ'], ['short', 'Short answer'], ['long', 'Long answer']].map(([value, label]) => <button type="button" key={value} aria-pressed={type === value} onClick={() => chooseQuestionType(value)}>{label}</button>)}</div>
         </div>
         <div className="builder-visual-art"><QuizoraObject kind="clipboard" /></div>
         <div className="builder-visual-side"><strong>One question at a time.</strong><small>Set marks, time limits and marking guidance exactly where you need them.</small></div>
@@ -223,12 +236,12 @@ function QuizBuilder({ quizId }) {
         <div className="builder-grid two">
           <label>Quiz mode<select value={mode} onChange={(event) => setMode(event.target.value)}><option value="exam">Exam — individual pace</option><option value="live">Live — teacher-led class</option></select></label>
           <label>Grading method<select value={gradingMode} onChange={(event) => setGradingMode(event.target.value)}><option value="automatic">Automatic MCQ grading</option><option value="evaluation">Teacher evaluates MCQs after submission</option></select></label>
-          <label>Default question time (seconds)<input type="number" min="10" max="600" value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>
+          <label>Default question time (seconds)<input id="quiz-timing" type="number" min="10" max="600" value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>
           <label>Overall exam time (minutes)<input type="number" min="1" max="1440" placeholder="Optional — use question times" value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} /></label>
         </div>
         <p className="hint">The overall duration applies to self-paced exams. Live sessions use the individual question timers.</p>
         <div className="builder-toggle-list">
-          <label className="setting-toggle"><input type="checkbox" checked={showResults} onChange={(event) => setShowResults(event.target.checked)} /><span><strong>Show results after attempt</strong><small>Students can see their score when grading is complete.</small></span><i>{showResults ? 'ON' : 'OFF'}</i></label>
+          <label className="setting-toggle"><input type="checkbox" checked={showResults} onChange={(event) => setShowResults(event.target.checked)} /><span><strong>Show results after attempt</strong><small>Enable automatic visibility when grading is complete, or publish manually from Results.</small></span><i>{showResults ? 'ON' : 'OFF'}</i></label>
           <label className="setting-toggle"><input type="checkbox" checked={preventPaste} onChange={(event) => setPreventPaste(event.target.checked)} /><span><strong>Prevent pasting in written answers</strong><small>Block clipboard paste inside short and long answer fields.</small></span><i>{preventPaste ? 'ON' : 'OFF'}</i></label>
           <label className="setting-toggle"><input type="checkbox" checked={antiCheat} onChange={(event) => setAntiCheat(event.target.checked)} /><span><strong>Exam focus protection</strong><small>Use supported fullscreen and focus-change checks.</small></span><i>{antiCheat ? 'ON' : 'OFF'}</i></label>
         </div>

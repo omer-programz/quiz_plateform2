@@ -10,6 +10,8 @@ import LiveHost from './pages/LiveHost'
 import AdminPage from './pages/AdminPage'
 import NotFound from './pages/NotFound'
 import TeacherShell from './pages/TeacherShell'
+import StudentHistory from './pages/StudentHistory'
+import TeacherInsights from './pages/TeacherInsights'
 
 function TeacherWorkspace({ children, admin = false }) {
   return (
@@ -23,6 +25,8 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<JoinPage />} />
+      <Route path="/student/results" element={<StudentHistory />} />
+      <Route path="/teacher/insights" element={<TeacherWorkspace><TeacherInsights /></TeacherWorkspace>} />
       <Route path="/quiz/:code" element={<QuizPage />} />
       <Route path="/teacher/login" element={<TeacherLogin />} />
       <Route path="/teacher/dashboard" element={<TeacherWorkspace><TeacherDashboard /></TeacherWorkspace>} />

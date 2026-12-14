@@ -10,7 +10,7 @@ import QuizoraObject from './QuizoraObject'
 function QuizPage() {
   const { code } = useParams()
   const location = useLocation()
-  const { name, rollNumber } = location.state || {}
+  const { name, rollNumber, historyCode } = location.state || {}
   const storageKey = 'attempt-' + code
 
   const [phase, setPhase] = useState('loading')
@@ -196,11 +196,12 @@ function QuizPage() {
       }
     }
     try {
-      const data = await api('/attempts/start', { method: 'POST', body: { code, name, rollNumber } })
+      const data = await api('/attempts/start', { method: 'POST', body: { code, name, rollNumber, historyCode } })
       tokenRef.current = data.attemptToken
       sessionStorage.setItem(storageKey, data.attemptToken)
       sessionStorage.setItem(storageKey + '-name', name.toLowerCase())
       sessionStorage.setItem(storageKey + '-roll', rollNumber)
+      if (historyCode) sessionStorage.setItem(storageKey + '-history', historyCode)
       if (data.mode === 'live') { setLive(data); setPhase('live') }
       else beginQuiz(data)
     } catch (failure) {
@@ -243,7 +244,7 @@ function QuizPage() {
   }, [])
 
   if (phase === 'loading') return <div className="join-card"><h1>Loading assessment…</h1></div>
-  if (phase === 'error') return <div className="join-card"><h1>Assessment unavailable</h1><p className="error">{message}</p><Link className="link" to="/">Go to home</Link></div>
+  if (phase === 'error') return <div className="join-card"><h1>Assessment unavailable</h1><p className="error">{message}</p><Link className="link" to="/">Go to home</Link><Link className="link" to="/student/results">View my results</Link></div>
   if (phase === 'result') return <AttemptResult key={code} result={result} token={sessionStorage.getItem(storageKey)} />
   if (phase === 'live') return <LiveAttempt code={code} token={live.attemptToken} initialState={live} />
 
@@ -267,6 +268,7 @@ function QuizPage() {
           {info.preventPaste && <li>Paste is disabled in written-answer fields.</li>}
           {info.antiCheat ? <li>Fullscreen and focus checks are enabled where your browser supports them.</li> : <li>Focus protection is disabled for this quiz.</li>}
         </ul>
+        {historyCode && <details className="history-optional"><summary>Save your private results code</summary><p>Keep this code somewhere private. Use it with your roll number to access past results.</p><code className="history-code">{historyCode}</code></details>}
         {message && <p className="error">{message}</p>}
         <button onClick={handleStart} disabled={busy || beforeOpening || afterClosing}>
           {beforeOpening ? 'Opens soon' : afterClosing ? 'Quiz closed' : busy ? 'Preparing your quiz…' : info.mode === 'live' ? 'Enter waiting room' : 'Start assessment'}
