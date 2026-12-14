@@ -46,7 +46,7 @@ export default function LiveHost() {
         {phase === 'lobby' && <button className="small" disabled={busy || !participants.length} onClick={() => advance('start')}>Start live assessment</button>}
         {phase === 'question' && questionNumber < total && <button className="small" disabled={busy || seconds > 0} onClick={() => advance('next')}>Next question</button>}
         {phase !== 'finished' && <button className="small secondary" disabled={busy} onClick={() => advance('finish')}>{phase === 'lobby' ? 'Cancel lobby' : 'Finish assessment'}</button>}
-        {phase === 'finished' && <Link className="link" to={'/teacher/results/' + quizId}>View results</Link>}
+        <Link className="link" to={'/teacher/results/' + quizId}>{phase === 'finished' ? 'View and publish results' : 'Monitor results'}</Link>
       </div>
       <Link className="link" to="/teacher/dashboard">Back to dashboard</Link>
     </main>
