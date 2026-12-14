@@ -196,3 +196,42 @@ resultsRouter.put('/:quizId/attempts/:attemptId/grade', async (req, res) => {
   }, 'pessimistic_write')
   res.json(result)
 })
+
+
+// Correct student identity details without changing the submitted answers.
+resultsRouter.patch('/:quizId/attempts/:attemptId', async (req, res) => {
+  const quizId = Number(req.params.quizId)
+  const attemptId = Number(req.params.attemptId)
+  if (!Number.isInteger(attemptId) || attemptId < 1) throw new HttpError(400, 'Invalid attempt id')
+  const result = await withTeacherQuiz(req, async (manager, quiz) => {
+    const rows = await manager.query(
+      `SELECT a.id, a.status FROM attempts a JOIN sessions s ON s.id = a.session_id
+       WHERE a.id = $1 AND s.quiz_id = $2 FOR UPDATE OF a`, [attemptId, quiz.id],
+    )
+    if (!rows.length) throw new HttpError(404, 'Submission not found')
+    if (!['submitted', 'cancelled'].includes(rows[0].status)) throw new HttpError(409, 'Only completed submissions can be edited')
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    const rollNumber = typeof req.body?.rollNumber === 'string' ? req.body.rollNumber.trim() : ''
+    if (name.length < 1 || name.length > 50) throw new HttpError(400, 'Student name must be 1 to 50 characters')
+    if (rollNumber.length > 40) throw new HttpError(400, 'Roll number must be at most 40 characters')
+    await manager.getRepository(Attempt).update(attemptId, { studentName: name, rollNumber: rollNumber || null })
+    return { id: attemptId, name, rollNumber: rollNumber || null }
+  }, 'pessimistic_write')
+  res.json({ updated: true, attempt: result })
+})
+
+// Deleting a submission is explicit and only allowed once the attempt is complete.
+resultsRouter.delete('/:quizId/attempts/:attemptId', async (req, res) => {
+  const attemptId = Number(req.params.attemptId)
+  if (!Number.isInteger(attemptId) || attemptId < 1) throw new HttpError(400, 'Invalid attempt id')
+  await withTeacherQuiz(req, async (manager, quiz) => {
+    const rows = await manager.query(
+      `SELECT a.id, a.status FROM attempts a JOIN sessions s ON s.id = a.session_id
+       WHERE a.id = $1 AND s.quiz_id = $2 FOR UPDATE OF a`, [attemptId, quiz.id],
+    )
+    if (!rows.length) throw new HttpError(404, 'Submission not found')
+    if (!['submitted', 'cancelled'].includes(rows[0].status)) throw new HttpError(409, 'Finish or cancel this attempt before deleting it')
+    await manager.getRepository(Attempt).delete(attemptId)
+  }, 'pessimistic_write')
+  res.json({ deleted: true })
+})

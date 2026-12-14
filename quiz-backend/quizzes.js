@@ -237,9 +237,9 @@ router.put('/:id', async (req, res) => {
   const checked = checkQuizBody(req.body || {})
   if (typeof checked === 'string') throw new HttpError(400, checked)
   await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT id, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT id, "opensAt", "closesAt", "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
-    if (rows[0].archived_at) throw new HttpError(409, 'Restore this assessment before editing its questions')
+    if (rows[0].archivedAt) throw new HttpError(409, 'Restore this assessment before editing its questions')
     if (await manager.getRepository(Session).existsBy({ quiz: { id } })) throw new HttpError(409, 'Quizzes can be edited until their first session opens')
     const questions = manager.getRepository(Question)
     await manager.getRepository(Quiz).update(id, quizFields(checked))
@@ -261,7 +261,7 @@ router.patch('/:id', async (req, res) => {
     const rows = await manager.query('SELECT id, title, department, class_section, opens_at, closes_at, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
     const current = rows[0]
-    if (current.archived_at) throw new HttpError(409, 'Restore this assessment before editing it')
+    if (current.archivedAt) throw new HttpError(409, 'Restore this assessment before editing it')
     const updates = {}
     if (Object.hasOwn(body, 'title')) {
       const title = typeof body.title === 'string' ? body.title.trim() : ''
@@ -279,8 +279,8 @@ router.patch('/:id', async (req, res) => {
       updates.classSection = value || null
     }
     if (Object.hasOwn(body, 'opensAt') || Object.hasOwn(body, 'closesAt')) {
-      const opensAt = Object.hasOwn(body, 'opensAt') ? (body.opensAt ? new Date(body.opensAt) : null) : current.opens_at
-      const closesAt = Object.hasOwn(body, 'closesAt') ? (body.closesAt ? new Date(body.closesAt) : null) : current.closes_at
+      const opensAt = Object.hasOwn(body, 'opensAt') ? (body.opensAt ? new Date(body.opensAt) : null) : current.opensAt
+      const closesAt = Object.hasOwn(body, 'closesAt') ? (body.closesAt ? new Date(body.closesAt) : null) : current.closesAt
       if ((opensAt || closesAt) && (!opensAt || !closesAt || !Number.isFinite(new Date(opensAt).getTime()) || !Number.isFinite(new Date(closesAt).getTime()) || !(new Date(opensAt) < new Date(closesAt)))) {
         throw new HttpError(400, 'Set a valid opening time and a later closing time')
       }
@@ -328,9 +328,9 @@ router.delete('/:id', async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
   await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT id, mode, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT id, mode, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
-    if (rows[0].archived_at) return
+    if (rows[0].archivedAt) return
     if (rows[0].mode === 'live' && await manager.getRepository(Session).existsBy({ quiz: { id }, status: 'open' })) {
       throw new HttpError(409, 'Finish the live session before archiving this assessment')
     }
@@ -352,7 +352,7 @@ router.delete('/:id/permanent', async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
   await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT id, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT id, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
     if (!rows[0].archived_at) throw new HttpError(409, 'Archive this assessment before permanent deletion')
     const count = await manager.query('SELECT COUNT(a.id)::int AS count FROM sessions s JOIN attempts a ON a.session_id = s.id WHERE s.quiz_id = $1', [id])
