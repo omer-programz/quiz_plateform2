@@ -200,7 +200,6 @@ resultsRouter.put('/:quizId/attempts/:attemptId/grade', async (req, res) => {
 
 // Correct student identity details without changing the submitted answers.
 resultsRouter.patch('/:quizId/attempts/:attemptId', async (req, res) => {
-  const quizId = Number(req.params.quizId)
   const attemptId = Number(req.params.attemptId)
   if (!Number.isInteger(attemptId) || attemptId < 1) throw new HttpError(400, 'Invalid attempt id')
   const result = await withTeacherQuiz(req, async (manager, quiz) => {

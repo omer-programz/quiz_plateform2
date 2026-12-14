@@ -453,7 +453,6 @@ test('teachers can update and delete completed student submissions without touch
   const history = (rollNumber) => api.post('/api/attempts/history').send({ rollNumber, historyCode })
   assert.equal((await history('OLD-01').expect(200)).body.attempts.length, 1)
 
-  const path = '/api/results/' + quiz.quizId + '/attempts/' + student.body.attemptToken
   const resultsPath = '/api/results/' + quiz.quizId
   const result = await api.get(resultsPath).auth(teacher.token, auth).expect(200)
   const attemptId = result.body.attempts[0].id

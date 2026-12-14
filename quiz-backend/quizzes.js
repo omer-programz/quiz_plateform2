@@ -142,7 +142,7 @@ router.get('/', async (req, res) => {
         [req.user.id],
       ),
       quizRepo.count({ where: { teacher: { id: req.user.id }, archivedAt: IsNull() } }),
-      quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live' } }),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live', archivedAt: IsNull() } }),
       AppDataSource.getRepository(Question).createQueryBuilder('question')
         .innerJoin('question.quiz', 'quiz')
         .where('quiz.teacher_id = :teacherId', { teacherId: req.user.id })

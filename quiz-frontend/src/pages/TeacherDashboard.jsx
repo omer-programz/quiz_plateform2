@@ -307,7 +307,7 @@ function TeacherDashboard() {
                 {quiz.mode === 'exam' && quiz.joinCode && <button className="small secondary" type="button" disabled={busyId === quiz.id} onClick={() => closeSession(quiz)}>Close join code</button>}
               </>}
               <button className="small secondary" type="button" onClick={() => navigate('/teacher/results/' + quiz.id)}>Submissions / results</button>
-              <button className="small secondary" type="button" onClick={() => navigate(quiz.canEdit ? '/teacher/quiz/' + quiz.id + '/edit' : '/teacher/quiz/' + quiz.id + '/settings')}>Edit</button>
+              <button className="small secondary" type="button" disabled={Boolean(quiz.archivedAt)} onClick={() => navigate(quiz.canEdit ? '/teacher/quiz/' + quiz.id + '/edit' : '/teacher/quiz/' + quiz.id + '/settings')}>{quiz.archivedAt ? 'Restore to edit' : 'Edit'}</button>
               <button className="small secondary" type="button" disabled={busyId === quiz.id} onClick={() => duplicateQuiz(quiz)}>Duplicate</button>
               {quiz.archivedAt
                 ? <><button className="small" type="button" disabled={busyId === quiz.id} onClick={() => restoreQuiz(quiz)}>Restore</button>{quiz.attemptCount === 0 && <button className="small remove" type="button" disabled={busyId === quiz.id} onClick={() => deletePermanently(quiz)}>Delete permanently</button>}</>
