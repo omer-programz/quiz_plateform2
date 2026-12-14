@@ -152,16 +152,97 @@ function ResultsPage() {
     : '—'
   const writtenCount = data.analysis.filter((question) => question.type !== 'mcq').length
 
-  if (presenting) return <main className="classroom-results" aria-label="Classroom results presentation">
-    <header><div><span className="eyebrow">QUIZORA / CLASSROOM RESULTS</span><h1>{data.quiz.title}</h1><p>Live class summary · refreshed every 10 seconds</p></div><button className="secondary" onClick={() => setPresenting(false)}>Exit presentation</button></header>
-    <div className="stats results-stats"><div className="stat"><div className="stat-number">{data.finishedCount}</div><div className="stat-label">Submitted</div></div><div className="stat"><div className="stat-number">{graded.length}</div><div className="stat-label">Graded</div></div><div className="stat"><div className="stat-number">{average}</div><div className="stat-label">Average marks</div></div></div>
-    <section><h2>Grade distribution</h2>{['A','B','C','D','F'].map(grade => {
-      const count = graded.filter(a => a.grading.grade === grade).length
-      return <div className="classroom-grade-row" key={grade}><strong>{grade}</strong><progress value={count} max={Math.max(1, graded.length)} /><span>{count}</span></div>
-    })}<p>{pending} awaiting grading · {attempts.filter(a => ['waiting','in-progress'].includes(a.status)).length} still active</p></section>
-    <p>Students: open My results and enter your private results code and roll number. {data.quiz.showResults ? 'Published grades are available.' : 'Your teacher has not released results yet.'}</p>
-    {error && <p role="alert">{error}</p>}
-  </main>
+  const activeCount = attempts.filter((attempt) => ['waiting', 'in-progress'].includes(attempt.status)).length
+  const gradeDistribution = ['A', 'B', 'C', 'D', 'F'].map((grade) => {
+    const count = graded.filter((attempt) => attempt.grading.grade === grade).length
+    return { grade, count, percent: graded.length ? Math.round((count / graded.length) * 100) : 0 }
+  })
+
+  if (presenting) return (
+    <main className="classroom-results" aria-label="Classroom results presentation">
+      <div className="classroom-results-shell">
+        <header className="classroom-results-header">
+          <div className="classroom-brandline">
+            <span className="classroom-brand-mark">Q</span>
+            <span className="classroom-brand-label">QUIZORA / CLASSROOM REPORT</span>
+            <span className="classroom-live"><i /> LIVE UPDATES</span>
+          </div>
+          <div className="classroom-header-main">
+            <div>
+              <span className="classroom-kicker">ASSESSMENT SUMMARY</span>
+              <h1>{data.quiz.title}</h1>
+              <p>Class performance at a glance. This report refreshes automatically every 10 seconds.</p>
+            </div>
+            <button className="classroom-exit" onClick={() => setPresenting(false)}>Exit presentation</button>
+          </div>
+        </header>
+
+        <section className="classroom-stat-grid" aria-label="Class performance summary">
+          <article className="classroom-stat-card">
+            <span className="classroom-stat-icon">✓</span>
+            <div><strong>{data.finishedCount}</strong><span>Submitted</span><small>Completed assessments</small></div>
+          </article>
+          <article className="classroom-stat-card">
+            <span className="classroom-stat-icon">◎</span>
+            <div><strong>{graded.length}</strong><span>Graded</span><small>Results ready</small></div>
+          </article>
+          <article className="classroom-stat-card classroom-stat-featured">
+            <span className="classroom-stat-icon">↗</span>
+            <div><strong>{average}</strong><span>Class average</span><small>Marks earned per student</small></div>
+          </article>
+          <article className="classroom-stat-card">
+            <span className="classroom-stat-icon">◷</span>
+            <div><strong>{activeCount}</strong><span>Still active</span><small>Waiting or in progress</small></div>
+          </article>
+        </section>
+
+        <div className="classroom-results-grid">
+          <section className="classroom-panel classroom-grade-panel" aria-labelledby="classroom-grade-title">
+            <div className="classroom-panel-heading">
+              <div><span className="classroom-kicker">PERFORMANCE BREAKDOWN</span><h2 id="classroom-grade-title">Grade distribution</h2></div>
+              <span className="classroom-panel-count">{graded.length} graded</span>
+            </div>
+            {graded.length ? (
+              <div className="classroom-grade-list">
+                {gradeDistribution.map(({ grade, count, percent }) => (
+                  <div className="classroom-grade-row" key={grade}>
+                    <div className="classroom-grade-label"><strong>{grade}</strong><small>{percent}%</small></div>
+                    <div className="classroom-grade-track" role="progressbar" aria-label={`Grade ${grade}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+                      <span style={{ width: percent + '%' }} />
+                    </div>
+                    <b>{count}</b>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="classroom-empty-grade"><span>◎</span><strong>Grades will appear here</strong><p>Once submissions have been graded, the class distribution will update automatically.</p></div>
+            )}
+          </section>
+
+          <aside className="classroom-panel classroom-release-panel" aria-labelledby="classroom-release-title">
+            <span className="classroom-kicker">STUDENT ACCESS</span>
+            <h2 id="classroom-release-title">Results availability</h2>
+            <div className={data.quiz.showResults ? 'classroom-release-state is-published' : 'classroom-release-state is-hidden'}>
+              <i />{data.quiz.showResults ? 'Published to students' : 'Not released yet'}
+            </div>
+            <p>{data.quiz.showResults
+              ? 'Students can now view their published grades from the My Results page.'
+              : 'Students can see that their submission was received. Their grades remain hidden until you publish them.'}</p>
+            <div className="classroom-release-metrics">
+              <div><strong>{pending}</strong><span>Awaiting grading</span></div>
+              <div><strong>{activeCount}</strong><span>Still active</span></div>
+            </div>
+          </aside>
+        </div>
+
+        <footer className="classroom-results-footer">
+          <span><i /> Live class report · refreshes every 10 seconds</span>
+          <span>Students need their roll number and private results code to view past submissions.</span>
+        </footer>
+        {error && <p className="classroom-results-error" role="alert">{error}</p>}
+      </div>
+    </main>
+  )
 
   function exportCsv() {
     const rows = [['Rank', 'Name', 'Roll number', 'Score', 'Total marks', 'Percent', 'Grade',
