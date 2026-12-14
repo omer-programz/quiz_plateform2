@@ -5,7 +5,7 @@ import { reviewAnswers } from './grading.js'
 import { AppDataSource } from './data-source.js'
 import { Attempt } from './entities.js'
 import {
-  attemptView, finalize, finalizeExpiredExam, lockAttempt, lockSession, resultView, shuffle, verifyAttemptToken,
+  EXAM_GRACE_MS, attemptView, finalize, finalizeExpiredExam, lockAttempt, lockSession, resultView, shuffle, verifyAttemptToken,
 } from './attempt-state.js'
 import { HttpError } from './http-errors.js'
 import { requireQuizWindow } from './quiz-schedule.js'
@@ -41,7 +41,7 @@ attemptsRouter.post('/history', async (req, res) => {
     const results = []
     for (let attempt of records) {
       if (attempt.status === 'in-progress' && attempt.session.quiz.mode === 'exam' &&
-          Date.now() >= attempt.endsAt.getTime() + 3000) {
+          Date.now() >= attempt.endsAt.getTime() + EXAM_GRACE_MS) {
         attempt = await lockAttempt(manager, attempt.id)
         if (!attempt) continue
         await finalizeExpiredExam(manager, attempt)

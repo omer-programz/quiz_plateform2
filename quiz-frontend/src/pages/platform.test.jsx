@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import AdminPage from './AdminPage'
 import TeacherDashboard from './TeacherDashboard'
 import JoinPage from './JoinPage'
+import StudentHistory from './StudentHistory'
+import QuizBuilder from './QuizBuilder'
 import ProtectedRoute from '../ProtectedRoute'
 import { clearLogin, saveLogin } from '../api'
 import { store } from '../store'
@@ -151,5 +153,40 @@ describe('teacher assessment management', () => {
 
     expect(await screen.findByText('Database Systems')).toBeTruthy()
     expect(fetch).toHaveBeenLastCalledWith('/api/quizzes?search=Database', expect.any(Object))
+  })
+})
+
+
+describe('interactive assessment shortcuts and private results', () => {
+  it('opens timing from the dashboard shortcut', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ quizzes: [], summary: {} }))))
+    render(<MemoryRouter initialEntries={['/teacher/dashboard']}><Routes>
+      <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
+      <Route path="/teacher/quiz/new" element={<QuizBuilder />} />
+    </Routes></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: /Smart timing/ }))
+    expect(await screen.findByRole('heading', { name: 'Create an assessment' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Short answer', exact: true }))
+    expect(screen.getByText('Expected answer / marking guide')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'MCQ', exact: true }))
+    expect(screen.getByRole('textbox', { name: 'Option 1' })).toBeTruthy()
+  })
+
+  it('loads private history with a POST and shows published marks', async () => {
+    const secret = '0123456789abcdef0123456789abcdef'
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ attempts: [{
+      id: 1, code: '123456', quizTitle: 'Database Quiz', startedAt: '2026-12-01T12:00:00Z',
+      status: 'submitted', score: 8, total: 10, grading: { percent: 80, grade: 'B' },
+    }] })))
+    vi.stubGlobal('fetch', fetch)
+    render(<MemoryRouter><StudentHistory /></MemoryRouter>)
+    fireEvent.change(screen.getByLabelText('Roll number'), { target: { value: 'CS-024' } })
+    fireEvent.change(screen.getByLabelText('Private results code'), { target: { value: secret } })
+    fireEvent.click(screen.getByRole('button', { name: 'View my results' }))
+    expect(await screen.findByText('Database Quiz')).toBeTruthy()
+    expect(screen.getByText('8 / 10 marks · 80% · Grade B')).toBeTruthy()
+    expect(fetch).toHaveBeenCalledWith('/api/attempts/history', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ rollNumber: 'CS-024', historyCode: secret, code: '' }),
+    }))
   })
 })
