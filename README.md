@@ -40,7 +40,7 @@ For an admin demo, register an account first. From `quiz-backend`, run `npm run 
 2. After students submit, open **Results → Evaluate & grade**. For a live quiz, finish the session first. Select one correct option for each question and click **Publish grades**.
 3. Review the updated scores, percentages and letter grades in the results table. Click **View** next to a student for the selected and correct options in that student's original order. Students can click **Refresh result** in their current quiz tab after publication.
 
-Each correct answer earns one point. Wrong and unanswered questions earn zero points. The grade cutoffs are A at 90%, B at 80%, C at 70%, D at 60%, and F below 60%. Publishing closes open exam join codes and applies the answer key to all submitted attempts for the quiz. You can also correct an existing automatic quiz's answer key from Results.
+Each correct answer earns its configured marks. Wrong and unanswered questions earn zero points. The server automatically submits exam attempts when the overall timer expires. Blank short- and long-answer responses are recorded as automatic zero-mark grades and do not block publication; written responses containing an answer still require teacher grading. The final A/B/C/D/F grade is based on the student's percentage, so skipping one question does not automatically force an overall F. The grade cutoffs are A at 90%, B at 80%, C at 70%, D at 60%, and F below 60%. Publishing closes open exam join codes and applies the answer key to all submitted attempts for the quiz. You can also correct an existing automatic quiz's answer key from Results.
 
 ### Update an existing local installation
 

@@ -3,7 +3,7 @@ import { AppDataSource } from './data-source.js'
 import { Attempt, Question, Session, Quiz } from './entities.js'
 import { requireAuth } from './auth.js'
 import { EXAM_GRACE_MS, finalizeExpiredExam, lockAttempt } from './attempt-state.js'
-import { gradeSummary, reviewAnswers, scoreAttempt } from './grading.js'
+import { gradeSummary, reviewAnswers, scoreAttempt, hasAnswer } from './grading.js'
 import { HttpError } from './http-errors.js'
 
 export const resultsRouter = Router()
@@ -195,7 +195,9 @@ resultsRouter.put('/:quizId/grades', async (req, res) => {
     const written = quiz.questions.filter((question) => (question.type || 'mcq') !== 'mcq')
     const gradePublishedAt = new Date()
     for (const attempt of finished) {
-      const allWrittenGraded = written.every((question) => Object.hasOwn(attempt.grades || {}, String(question.id)))
+      const allWrittenGraded = written.every((question) =>
+        !hasAnswer(attempt.answers?.[question.id]) || Object.hasOwn(attempt.grades || {}, String(question.id))
+      )
       const published = allWrittenGraded ? gradePublishedAt : null
       await manager.getRepository(Attempt).update(attempt.id, {
         score: scoreAttempt(attempt, quiz), gradePublishedAt: published,
@@ -225,17 +227,24 @@ resultsRouter.put('/:quizId/attempts/:attemptId/grade', async (req, res) => {
     const byId = new Map(entries.map((entry) => [Number(entry?.questionId), entry]))
     const grades = { ...(attempt.grades || {}) }
     for (const question of written) {
+      const questionId = String(question.id)
+      if (!hasAnswer(attempt.answers?.[question.id])) {
+        grades[questionId] = { marksAwarded: 0, feedback: 'No response submitted. 0 marks awarded.' }
+        continue
+      }
       const entry = byId.get(question.id)
       const marksAwarded = Number(entry?.marksAwarded)
       if (!entry || !Number.isInteger(marksAwarded) || marksAwarded < 0 || marksAwarded > (question.marks || 1)) {
         throw new HttpError(400, 'Marks must be within each question’s mark range')
       }
       const feedback = typeof entry.feedback === 'string' ? entry.feedback.trim().slice(0, 2000) : ''
-      grades[String(question.id)] = { marksAwarded, feedback }
+      grades[questionId] = { marksAwarded, feedback }
     }
     const mcqReady = quiz.gradingMode !== 'evaluation' ||
       quiz.questions.filter((question) => (question.type || 'mcq') === 'mcq').every((question) => Number.isInteger(question.correctIndex))
-    const ready = mcqReady && written.every((question) => Object.hasOwn(grades, String(question.id)))
+    const ready = mcqReady && written.every((question) =>
+      !hasAnswer(attempt.answers?.[question.id]) || Object.hasOwn(grades, String(question.id))
+    )
     attempt.grades = grades
     attempt.gradePublishedAt = ready ? new Date() : null
     attempt.score = scoreAttempt(attempt, quiz)

@@ -320,7 +320,7 @@ function ResultsPage() {
         {data.quiz.gradingMode === 'evaluation' && data.analysis.some((question) => question.type === 'mcq') && <button className="small" onClick={() => { setPublication(''); setEditingKey(true) }} disabled={!data.finishedCount || editingKey}>Set MCQ answer key</button>}
         <button className="small secondary" onClick={exportCsv} disabled={!attempts.length}>Download CSV</button>
       </div>
-      {writtenCount > 0 && <p className="grade-status">{writtenCount} written-response question{writtenCount === 1 ? '' : 's'} require individual teacher grading.</p>}
+      {writtenCount > 0 && <p className="grade-status">{writtenCount} written-response question{writtenCount === 1 ? '' : 's'} can be graded individually when answered. Blank responses automatically receive zero marks.</p>}
       {pending > 0 && <p className="grade-status">{pending} {pending === 1 ? 'submission is' : 'submissions are'} awaiting a complete grade.</p>}
       {!data.quiz.showResults && !data.publication?.canPublish && (
         <div className="publication-readiness" role="status">

@@ -179,6 +179,64 @@ test('expired exam finalizes for the teacher even if the student disconnects', a
   assert.equal(results.attempts[0].score, 1)
 })
 
+test('timed-out mixed exams automatically score unanswered written questions as zero', async () => {
+  const mixedQuestions = [
+    { text: 'Choose the correct option.', options: ['A', 'B', 'C', 'D'], correct: 0, marks: 1 },
+    { text: 'Name the SQL command used to retrieve rows.', type: 'short', marks: 1 },
+    { text: 'Explain database indexing briefly.', type: 'long', marks: 1 },
+  ]
+  const { quizId, code } = await createQuiz('exam', false, { questions: mixedQuestions })
+  const { body: student } = await startStudent(code, 'Timeout Mixed Student')
+  const mcq = student.questions.find((question) => question.type === 'mcq')
+  const short = student.questions.find((question) => question.type === 'short')
+  const long = student.questions.find((question) => question.type === 'long')
+  const correctOption = mcq.options.find((option) => option.text === 'A').index
+
+  await answer(student.attemptToken, mcq.id, correctOption).expect(200)
+  await api.put('/api/attempts/answer').auth(student.attemptToken, { type: 'bearer' })
+    .send({ questionId: short.id, textAnswer: 'SELECT' }).expect(200)
+
+  const attempt = await AppDataSource.getRepository(Attempt).findOneByOrFail({
+    studentName: 'Timeout Mixed Student',
+  })
+  await AppDataSource.getRepository(Attempt).update(attempt.id, {
+    endsAt: new Date(Date.now() - 5000),
+  })
+
+  const { body: report } = await api.get('/api/results/' + quizId)
+    .auth(teacher.token, { type: 'bearer' }).expect(200)
+  const row = report.attempts.find((item) => item.id === attempt.id)
+  assert.equal(row.status, 'submitted')
+  assert.equal(row.reason, 'Time is up')
+  assert.equal(row.grading, null)
+
+  const saved = await AppDataSource.getRepository(Attempt).findOneByOrFail({ id: attempt.id })
+  assert.equal(saved.grades[String(long.id)].marksAwarded, 0)
+  assert.match(saved.grades[String(long.id)].feedback, /No response submitted/)
+
+  const { body: draftReview } = await api.get('/api/results/' + quizId + '/attempts/' + attempt.id)
+    .auth(teacher.token, { type: 'bearer' }).expect(200)
+  const unanswered = draftReview.review.find((question) => question.id === long.id)
+  assert.equal(unanswered.status, 'unanswered')
+  assert.equal(unanswered.marksAwarded, 0)
+  assert.equal(draftReview.review.find((question) => question.id === short.id).marksAwarded, null)
+
+  const { body: graded } = await api.put('/api/results/' + quizId + '/attempts/' + attempt.id + '/grade')
+    .auth(teacher.token, { type: 'bearer' })
+    .send({ grades: [
+      { questionId: short.id, marksAwarded: 1, feedback: 'Correct.' },
+      { questionId: long.id, marksAwarded: 1, feedback: 'This blank answer must remain zero.' },
+    ] }).expect(200)
+
+  assert.equal(graded.graded, true)
+  assert.equal(graded.score, 2)
+  assert.deepEqual(graded.grading, {
+    correct: 2, wrong: 0, unanswered: 1, percent: 66.67, grade: 'D',
+  })
+  const afterGrading = await AppDataSource.getRepository(Attempt).findOneByOrFail({ id: attempt.id })
+  assert.equal(afterGrading.grades[String(long.id)].marksAwarded, 0)
+})
+
 test('live lobby broadcasts authenticated changes and serves one timed question at a time', async () => {
   const { quizId, code } = await createQuiz('live', false)
   await advance(code, 'start', 'lobby', null).expect(409)

@@ -41,11 +41,14 @@ export default function WrittenGradeEditor({ quizId, attempt, onSaved }) {
 
   return (
     <form className="written-grade-editor" onSubmit={save}>
-      <div className="section-heading"><span className="section-number">G</span><div><h3>Grade written responses</h3><p>Assign marks and optional feedback for each written answer.</p></div></div>
-      {questions.map((question, index) => (
-        <fieldset className="written-grade-card" key={question.id} disabled={saving}>
+      <div className="section-heading"><span className="section-number">G</span><div><h3>Grade written responses</h3><p>Grade answered written responses. Blank responses automatically receive zero marks.</p></div></div>
+      {questions.map((question, index) => {
+        const unanswered = question.status === 'unanswered'
+        return (
+        <fieldset className="written-grade-card" key={question.id} disabled={saving || unanswered}>
           <legend>{index + 1}. {question.text}</legend>
           <div className="student-response">{question.answerText || 'No response submitted.'}</div>
+          {unanswered && <p className="grade-status">Automatically scored: 0 / {question.marks} marks. No response was submitted.</p>}
           {question.expectedAnswer && <div className="grading-guide"><strong>Teacher marking guide</strong><p>{question.expectedAnswer}</p></div>}
           <div className="written-grade-controls">
             <label>Marks awarded (out of {question.marks})<input type="number" min="0" max={question.marks} step="1"
@@ -56,7 +59,8 @@ export default function WrittenGradeEditor({ quizId, attempt, onSaved }) {
               onChange={(event) => update(question.id, 'feedback', event.target.value)} /></label>
           </div>
         </fieldset>
-      ))}
+        )
+      })}
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="grade-status" role="status">{message}</p>}
       <button type="submit" disabled={saving}>{saving ? 'Saving grades…' : 'Save written grades'}</button>
