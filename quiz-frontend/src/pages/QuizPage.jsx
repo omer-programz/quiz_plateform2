@@ -309,6 +309,9 @@ function QuizPage() {
             value={typeof selected === 'string' ? selected : ''}
             onChange={(event) => changeWrittenAnswer(q.id, event.target.value)}
             onBlur={flushTextSave}
+            onBeforeInput={(event) => {
+              if (quiz.preventPaste && event.nativeEvent.inputType === 'insertFromPaste') event.preventDefault()
+            }}
             onPaste={(event) => { if (quiz.preventPaste) event.preventDefault() }}
             onDrop={(event) => { if (quiz.preventPaste) event.preventDefault() }}
           />

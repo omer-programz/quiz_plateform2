@@ -17,32 +17,69 @@ export default function LiveAttempt({ code, token, initialState }) {
   const sending = useRef(null)
   const textTimer = useRef(null)
   const textPending = useRef(null)
+  const textSaveQueue = useRef(Promise.resolve())
+  const currentQuestionId = useRef(null)
   const submitting = useRef(false)
   const active = state.status === 'in-progress'
   const terminal = state.status === 'submitted' || state.status === 'cancelled'
   const secondsLeft = useSecondsLeft(state.endsAt, state.serverNow)
 
   useEffect(() => {
-    if (state.question?.type !== 'mcq') setTextAnswer(typeof state.answer === 'string' ? state.answer : '')
+    // Polling may update state.answer while the student is typing. Only seed the
+    // editor when the active question changes, never on every saved-answer update.
+    if (currentQuestionId.current !== state.question?.id) {
+      currentQuestionId.current = state.question?.id
+      if (state.question?.type !== 'mcq') {
+        setTextAnswer(typeof state.answer === 'string' ? state.answer : '')
+      }
+    }
   }, [state.question?.id, state.answer, state.question?.type])
 
-  const saveText = useCallback(async (value) => {
-    if (!state.question?.id || !secondsLeft) return
-    textPending.current = null
+  const saveText = useCallback((pending) => {
+    if (!pending?.questionId) return Promise.resolve()
+    if (!secondsLeft) {
+      if (textPending.current === pending) textPending.current = null
+      setSaving(false)
+      return Promise.resolve()
+    }
+
+    if (textPending.current === pending) textPending.current = null
     setSaving(true)
-    const request = api('/attempts/answer', { method: 'PUT', token, body: { questionId: state.question.id, textAnswer: value } })
-    sending.current = request
-    try { await request; setState((previous) => ({ ...previous, answer: value })) }
-    catch (failure) { setMessage('Could not save your response. ' + failure.message); refresh() }
-    finally { sending.current = null; setSaving(false) }
-  }, [refresh, secondsLeft, setState, state.question?.id, token])
+
+    // Serialize writes so a slower, older request can never overwrite a newer draft.
+    const request = textSaveQueue.current.catch(() => {}).then(() => api('/attempts/answer', {
+      method: 'PUT',
+      token,
+      body: { questionId: pending.questionId, textAnswer: pending.value },
+    }))
+    textSaveQueue.current = request
+
+    request.then(() => {
+      setState((previous) => previous.question?.id === pending.questionId
+        ? { ...previous, answer: pending.value }
+        : previous)
+    }).catch((failure) => {
+      setMessage('Could not save your response. ' + failure.message)
+      refresh()
+    }).finally(() => {
+      if (textSaveQueue.current === request && textPending.current === null && textTimer.current === null) {
+        setSaving(false)
+      }
+    })
+
+    return request
+  }, [refresh, secondsLeft, setState, token])
 
   const submit = useCallback(async (reason) => {
     if (submitting.current) return
     submitting.current = true
     try {
-      if (textTimer.current) clearTimeout(textTimer.current)
-      if (textPending.current !== null) await saveText(textPending.current)
+      if (textTimer.current) {
+        clearTimeout(textTimer.current)
+        textTimer.current = null
+      }
+      if (textPending.current !== null) await saveText(textPending.current).catch(() => {})
+      await textSaveQueue.current.catch(() => {})
       await sending.current?.catch(() => {})
       const result = await api('/attempts/submit', { method: 'POST', body: { reason }, token, keepalive: true })
       setState(result)
@@ -85,11 +122,20 @@ export default function LiveAttempt({ code, token, initialState }) {
     }
     setSaving(true)
     setTextAnswer(value)
-    textPending.current = value
+    textPending.current = { questionId: state.question.id, value }
     if (textTimer.current) clearTimeout(textTimer.current)
     textTimer.current = setTimeout(() => {
+      textTimer.current = null
       if (textPending.current !== null) saveText(textPending.current)
-    }, 450)
+    }, 750)
+  }
+
+  function flushText() {
+    if (textTimer.current) {
+      clearTimeout(textTimer.current)
+      textTimer.current = null
+    }
+    if (textPending.current !== null) saveText(textPending.current)
   }
 
   if (terminal) return <AttemptResult result={state} token={token} />
@@ -121,9 +167,12 @@ export default function LiveAttempt({ code, token, initialState }) {
         <div className="written-answer-box">
           <label htmlFor="live-written-answer">Your response</label>
           <textarea id="live-written-answer" rows={question.type === 'short' ? 4 : 8} maxLength={30000} value={textAnswer}
-            placeholder="Write your answer here…" disabled={!secondsLeft || saving}
+            placeholder="Write your answer here…" disabled={!secondsLeft}
             onChange={(event) => changeText(event.target.value)}
-            onBlur={() => { if (textPending.current !== null) saveText(textPending.current) }}
+            onBlur={flushText}
+            onBeforeInput={(event) => {
+              if (state.preventPaste && event.nativeEvent.inputType === 'insertFromPaste') event.preventDefault()
+            }}
             onPaste={(event) => { if (state.preventPaste) event.preventDefault() }}
             onDrop={(event) => { if (state.preventPaste) event.preventDefault() }} />
           <div className="written-answer-footer"><span>{wordCount}{question.maxWords ? ' / ' + question.maxWords : ''} words</span><span>{saving ? 'Saving…' : 'Auto-saved'}</span></div>
