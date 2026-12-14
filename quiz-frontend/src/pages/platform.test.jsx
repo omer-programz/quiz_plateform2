@@ -6,6 +6,7 @@ import AdminPage from './AdminPage'
 import TeacherDashboard from './TeacherDashboard'
 import JoinPage from './JoinPage'
 import StudentHistory from './StudentHistory'
+import ResultsPage from './ResultsPage'
 import QuizBuilder from './QuizBuilder'
 import ProtectedRoute from '../ProtectedRoute'
 import { clearLogin, saveLogin } from '../api'
@@ -188,5 +189,60 @@ describe('interactive assessment shortcuts and private results', () => {
     expect(fetch).toHaveBeenCalledWith('/api/attempts/history', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ rollNumber: 'CS-024', historyCode: secret, code: '' }),
     }))
+  })
+})
+
+
+describe('teacher result publication', () => {
+  it('publishes graded results to students and refreshes the release status', async () => {
+    saveLogin('teacher-token', { role: 'teacher' })
+    const report = (showResults) => ({
+      quiz: { id: 55, title: 'Final Assessment', mode: 'exam', gradingMode: 'automatic', showResults, totalMarks: 2 },
+      finishedCount: 1,
+      gradedCount: 1,
+      attempts: [{
+        id: 8, name: 'Student One', rollNumber: 'CS-024', status: 'submitted',
+        score: 2, total: 2, grading: { correct: 2, wrong: 0, unanswered: 0, percent: 100, grade: 'A' },
+        startedAt: '2026-12-01T12:00:00Z', submittedAt: '2026-12-01T12:02:00Z',
+      }],
+      analysis: [{ id: 1, text: 'Question', type: 'mcq', marks: 2, correctCount: 1, options: ['A', 'B', 'C', 'D'] }],
+      publication: { canPublish: true, blockers: [], openSessionCount: 0, activeCount: 0, ungradedCount: 0, submittedCount: 1 },
+    })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(report(false))))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ showResults: true, publishedCount: 1 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify(report(true))))
+    vi.stubGlobal('fetch', fetch)
+
+    render(<MemoryRouter initialEntries={['/teacher/results/55']}><Routes>
+      <Route path="/teacher/results/:quizId" element={<ResultsPage />} />
+    </Routes></MemoryRouter>)
+
+    const publish = await screen.findByRole('button', { name: 'Publish results to students' })
+    expect(publish.disabled).toBe(false)
+    fireEvent.click(publish)
+    expect(await screen.findByText(/Results published successfully for 1 completed submission/)).toBeTruthy()
+    expect(screen.getByText('Student results enabled')).toBeTruthy()
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/results/55/visibility', expect.objectContaining({
+      method: 'PUT',
+      headers: expect.objectContaining({ Authorization: 'Bearer teacher-token' }),
+      body: JSON.stringify({ showResults: true }),
+    }))
+  })
+
+  it('keeps publish disabled and explains what is blocking release', async () => {
+    saveLogin('teacher-token', { role: 'teacher' })
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      quiz: { id: 56, title: 'Open Assessment', mode: 'exam', gradingMode: 'automatic', showResults: false, totalMarks: 1 },
+      finishedCount: 0, gradedCount: 0, attempts: [], analysis: [],
+      publication: { canPublish: false, blockers: ['Close all active quiz join codes before publishing results.'], openSessionCount: 1, activeCount: 0, ungradedCount: 0, submittedCount: 0 },
+    })))
+    vi.stubGlobal('fetch', fetch)
+    render(<MemoryRouter initialEntries={['/teacher/results/56']}><Routes>
+      <Route path="/teacher/results/:quizId" element={<ResultsPage />} />
+    </Routes></MemoryRouter>)
+    const publish = await screen.findByRole('button', { name: 'Publish results to students' })
+    expect(publish.disabled).toBe(true)
+    expect(screen.getByText('Close all active quiz join codes before publishing results.')).toBeTruthy()
   })
 })

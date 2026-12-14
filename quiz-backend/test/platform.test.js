@@ -396,6 +396,48 @@ test('private student history and teacher publication work across closed quizzes
 })
 
 
+
+
+test('publishing results is blocked until every session is closed and every submission is graded', async () => {
+  const auth = { type: 'bearer' }
+  const historyCode = randomUUID().replaceAll('-', '')
+  const rollNumber = 'PUBLISH-01'
+  const quiz = await createQuiz('exam', false, { showResults: false })
+  const { body: student } = await api.post('/api/attempts/start').send({
+    code: quiz.code, name: 'Publish Student', rollNumber, historyCode,
+  }).expect(201)
+  await api.post('/api/attempts/submit').auth(student.attemptToken, auth)
+    .send({ reason: 'Submitted by student' }).expect(200)
+
+  const visibility = () => api.put('/api/results/' + quiz.quizId + '/visibility')
+    .auth(teacher.token, auth).send({ showResults: true })
+  await visibility().expect(409)
+  const { body: openReport } = await api.get('/api/results/' + quiz.quizId).auth(teacher.token, auth).expect(200)
+  assert.equal(openReport.publication.canPublish, false)
+  assert.equal(openReport.publication.openSessionCount, 1)
+
+  await api.post('/api/quizzes/' + quiz.quizId + '/session/close').auth(teacher.token, auth).expect(200)
+  const { body: readyReport } = await api.get('/api/results/' + quiz.quizId).auth(teacher.token, auth).expect(200)
+  assert.equal(readyReport.publication.canPublish, true)
+  assert.deepEqual(readyReport.publication.blockers, [])
+
+  const { body: released } = await visibility().expect(200)
+  assert.equal(released.showResults, true)
+  assert.equal(released.publishedCount, 1)
+  const { body: studentResult } = await api.get('/api/attempts/me').auth(student.attemptToken, auth).expect(200)
+  assert.equal(studentResult.resultsHidden, false)
+  assert.ok(studentResult.grading)
+  assert.ok(studentResult.review)
+  const { body: history } = await api.post('/api/attempts/history').send({ rollNumber, historyCode }).expect(200)
+  assert.equal(history.attempts[0].score, 0)
+
+  await api.put('/api/results/' + quiz.quizId + '/visibility').auth(teacher.token, auth)
+    .send({ showResults: false }).expect(200)
+  const { body: hiddenAgain } = await api.get('/api/attempts/me').auth(student.attemptToken, auth).expect(200)
+  assert.equal(hiddenAgain.resultsHidden, true)
+  assert.equal(hiddenAgain.score, null)
+})
+
 test('teachers can archive, restore, duplicate and safely edit historical assessments', async () => {
   const auth = { type: 'bearer' }
   const original = await createQuiz('exam', false)

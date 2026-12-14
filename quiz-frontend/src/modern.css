@@ -2127,3 +2127,35 @@ body {
   .classroom-release-metrics { padding-top: 16px; }
   .classroom-results-footer { flex-direction: column; }
 }
+
+
+/* Teacher-facing publication readiness and release actions. */
+.publication-readiness,
+.publication-ready-note {
+  margin: 14px 0;
+  padding: 15px 18px;
+  border: 1px solid #eadbb7;
+  border-radius: 14px;
+  background: #fffaf0;
+  color: #735a2a;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.publication-readiness strong { display: block; color: #5e4822; font-size: 13px; }
+.publication-readiness ul { margin: 7px 0 0; padding-left: 19px; }
+.publication-readiness li { margin: 3px 0; }
+.publication-ready-note { border-color: #cfe4c9; background: #f1f8ec; color: #356344; }
+.classroom-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; }
+.classroom-publish {
+  min-height: 46px; padding: 10px 17px; border: 1px solid #1b6244; border-radius: 12px;
+  background: linear-gradient(145deg,#216d4b,#124a36); color: #fff; font-size: 13px; font-weight: 800;
+  box-shadow: 0 4px 0 #0c3829, 0 8px 16px rgba(16,71,46,.14);
+}
+.classroom-publish:hover:not(:disabled) { transform: translateY(-1px); background: linear-gradient(145deg,#2b8059,#17563f); }
+.classroom-publish:disabled { cursor: not-allowed; opacity: .48; box-shadow: none; }
+.classroom-publication-blockers { margin: 13px 0 0; padding: 11px 12px 11px 28px; border: 1px solid #f0e1c3; border-radius: 12px; background: #fffaf0; color: #765f32; font-size: 10px; line-height: 1.55; }
+.classroom-publication-blockers li + li { margin-top: 5px; }
+@media (max-width: 560px) {
+  .classroom-header-actions { display: grid; grid-template-columns: 1fr; width: 100%; }
+  .classroom-header-actions button { width: 100%; }
+}
