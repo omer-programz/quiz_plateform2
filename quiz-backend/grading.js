@@ -1,9 +1,14 @@
+export function hasAnswer(answer) {
+  return answer != null && !(typeof answer === 'string' && !answer.trim())
+}
+
 export function scoreAttempt(attempt, quiz) {
   return quiz.questions.reduce((sum, question) => {
     const answer = attempt.answers?.[question.id]
     if ((question.type || 'mcq') === 'mcq') {
       return sum + (Number.isInteger(question.correctIndex) && answer === question.correctIndex ? (question.marks || 1) : 0)
     }
+    if (!hasAnswer(answer)) return sum
     const awarded = Number(attempt.grades?.[question.id]?.marksAwarded ?? attempt.grades?.[question.id])
     return sum + (Number.isFinite(awarded) ? Math.max(0, Math.min(question.marks || 1, awarded)) : 0)
   }, 0)
@@ -12,7 +17,9 @@ export function scoreAttempt(attempt, quiz) {
 export function gradeSummary(attempt, quiz) {
   if (attempt.status !== 'submitted') return null
   const written = quiz.questions.filter((question) => (question.type || 'mcq') !== 'mcq')
-  if (written.some((question) => !Object.hasOwn(attempt.grades || {}, String(question.id)))) return null
+  if (written.some((question) =>
+    hasAnswer(attempt.answers?.[question.id]) && !Object.hasOwn(attempt.grades || {}, String(question.id))
+  )) return null
   if (quiz.gradingMode === 'evaluation') {
     if (!attempt.gradePublishedAt || quiz.questions.some((question) => (question.type || 'mcq') === 'mcq' && !Number.isInteger(question.correctIndex))) return null
   }
@@ -51,16 +58,17 @@ export function reviewAnswers(attempt, quiz) {
     const correctIndex = graded && isMcq ? question.correctIndex : null
     const optionsInAttemptOrder = isMcq ? (options || []).map((index) => ({ index, text: question.options[index] })) : []
     const grade = attempt.grades?.[id]
+    const answered = hasAnswer(answer)
     let status = 'unanswered'
-    if (answer !== null && !(typeof answer === 'string' && !answer.trim())) {
+    if (answered) {
       status = isMcq ? (graded ? (selectedIndex === correctIndex ? 'correct' : 'wrong') : 'selected') : (grade ? 'graded' : 'submitted')
     }
     return {
       id, text: question.text, type: question.type || 'mcq', marks: question.marks || 1,
       options: optionsInAttemptOrder, selectedIndex, correctIndex, status,
       answerText: isMcq ? null : answer,
-      marksAwarded: grade?.marksAwarded ?? grade ?? null,
-      feedback: grade?.feedback ?? '',
+      marksAwarded: grade?.marksAwarded ?? grade ?? (!isMcq && !answered ? 0 : null),
+      feedback: grade?.feedback ?? (!isMcq && !answered ? 'No response submitted. 0 marks awarded.' : ''),
     }
   })
 }
