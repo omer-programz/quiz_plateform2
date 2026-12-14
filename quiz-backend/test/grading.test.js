@@ -33,6 +33,36 @@ test('written responses remain pending until every subjective response is graded
   assert.equal(gradeSummary(ungraded, quiz), null)
 })
 
+test('unanswered written questions receive zero and the overall grade remains percentage-based', () => {
+  const blank = { ...attempt, answers: { 11: 0 }, grades: {} }
+  const summary = gradeSummary(blank, quiz)
+  assert.deepEqual(summary, { correct: 2, wrong: 0, unanswered: 2, percent: 20, grade: 'F' })
+
+  const review = reviewAnswers(blank, quiz)
+  assert.equal(review[1].status, 'unanswered')
+  assert.equal(review[1].marksAwarded, 0)
+  assert.match(review[1].feedback, /0 marks awarded/)
+  assert.equal(review[2].marksAwarded, 0)
+
+  const weightedQuiz = {
+    gradingMode: 'automatic',
+    questions: [
+      { id: 21, type: 'mcq', correctIndex: 0, marks: 1, options: ['A', 'B', 'C', 'D'] },
+      { id: 22, type: 'short', marks: 1 },
+      { id: 23, type: 'long', marks: 1 },
+    ],
+  }
+  const oneSkipped = {
+    status: 'submitted',
+    order: [{ id: 21, options: [0, 1, 2, 3] }, { id: 22, options: [] }, { id: 23, options: [] }],
+    answers: { 21: 0, 22: 'A valid response' },
+    grades: { 22: { marksAwarded: 1 } },
+  }
+  assert.deepEqual(gradeSummary(oneSkipped, weightedQuiz), {
+    correct: 2, wrong: 0, unanswered: 1, percent: 66.67, grade: 'D',
+  })
+})
+
 test('answer review returns written responses and teacher marks without exposing expected answers', () => {
   const review = reviewAnswers(attempt, quiz)
   assert.equal(review[0].status, 'correct')
