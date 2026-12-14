@@ -2004,3 +2004,10 @@ body {
   font-weight: 700;
   letter-spacing: .01em;
 }
+
+
+/* Make the student's private results code easy to find before starting. */
+.history-code-panel > strong { display: block; color: #173f2e; font-size: 14px; }
+.history-code-panel > p { margin: 7px 0 10px; color: #607568; font-size: 13px; }
+.history-code-panel > small { display: block; margin-top: 9px; color: #607568; line-height: 1.55; }
+.history-code-panel .history-code { font-weight: 750; letter-spacing: .035em; }
