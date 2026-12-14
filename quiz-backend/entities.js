@@ -29,6 +29,7 @@ export const Quiz = new EntitySchema({
     secondsPerQuestion: { type: 'int', default: 60 },
     durationSeconds: { type: 'int', nullable: true },
     showResults: { type: 'boolean', default: true },
+    archivedAt: { type: 'timestamptz', nullable: true },
     preventPaste: { type: 'boolean', default: true },
     createdAt: { type: 'timestamptz', createDate: true },
   },

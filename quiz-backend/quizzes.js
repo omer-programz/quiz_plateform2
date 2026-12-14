@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { IsNull, Not } from 'typeorm'
 import { randomInt } from 'node:crypto'
 import { AppDataSource } from './data-source.js'
 import { Quiz, Question, Session } from './entities.js'
@@ -112,9 +113,11 @@ router.get('/', async (req, res) => {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : ''
     const quizRepo = AppDataSource.getRepository(Quiz)
+    const archivedOnly = req.query.archived === 'true'
     const quizQuery = quizRepo.createQueryBuilder('quiz')
       .leftJoinAndSelect('quiz.questions', 'question')
       .where('quiz.teacher_id = :teacherId', { teacherId: req.user.id })
+      .andWhere(archivedOnly ? 'quiz.archivedAt IS NOT NULL' : 'quiz.archivedAt IS NULL')
       .orderBy('quiz.createdAt', 'DESC')
       .addOrderBy('question.position', 'ASC')
 
@@ -125,7 +128,7 @@ router.get('/', async (req, res) => {
       )
     }
 
-    const [quizzes, sessions, usedQuizzes, totalAssessments, liveAssessments, questionsCreated] = await Promise.all([
+    const [quizzes, sessions, usedQuizzes, totalAssessments, liveAssessments, questionsCreated, archivedAssessments] = await Promise.all([
       quizQuery.getMany(),
       AppDataSource.getRepository(Session).find({
         where: { status: 'open', quiz: { teacher: { id: req.user.id } } },
@@ -138,15 +141,23 @@ router.get('/', async (req, res) => {
          WHERE q.teacher_id = $1`,
         [req.user.id],
       ),
-      quizRepo.count({ where: { teacher: { id: req.user.id } } }),
-      quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live' } }),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, archivedAt: IsNull() } }),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live', archivedAt: IsNull() } }),
       AppDataSource.getRepository(Question).createQueryBuilder('question')
         .innerJoin('question.quiz', 'quiz')
         .where('quiz.teacher_id = :teacherId', { teacherId: req.user.id })
+        .andWhere('quiz.archivedAt IS NULL')
         .getCount(),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, archivedAt: Not(IsNull()) } }),
     ])
 
     const usedIds = new Set(usedQuizzes.map(({ quiz_id }) => quiz_id))
+    const attemptCounts = quizzes.length ? await AppDataSource.query(
+      `SELECT s.quiz_id, COUNT(a.id)::int AS attempt_count FROM sessions s
+       LEFT JOIN attempts a ON a.session_id = s.id
+       WHERE s.quiz_id = ANY($1::int[]) GROUP BY s.quiz_id`, [quizzes.map((quiz) => quiz.id)],
+    ) : []
+    const attemptCountByQuiz = new Map(attemptCounts.map((row) => [Number(row.quiz_id), Number(row.attempt_count)]))
     const codes = new Map()
     for (const session of sessions) {
       if (!codes.has(session.quiz.id)) codes.set(session.quiz.id, session.code)
@@ -159,9 +170,11 @@ router.get('/', async (req, res) => {
         durationSeconds: q.durationSeconds, showResults: q.showResults, preventPaste: q.preventPaste,
         questionCount: q.questions.length, totalMarks: q.questions.reduce((sum, question) => sum + (question.marks || 1), 0),
         joinCode: codes.get(q.id) || null, canEdit: !usedIds.has(q.id), createdAt: q.createdAt,
+        archivedAt: q.archivedAt, attemptCount: attemptCountByQuiz.get(q.id) || 0,
       })),
       summary: {
         totalAssessments,
+        archivedAssessments,
         liveAssessments,
         activeJoinCodes: new Set(sessions.map((session) => session.quiz.id)).size,
         questionsCreated,
@@ -191,6 +204,7 @@ router.get('/:id', async (req, res) => {
       gradingMode: quiz.gradingMode, antiCheat: quiz.antiCheat, secondsPerQuestion: quiz.secondsPerQuestion,
       durationSeconds: quiz.durationSeconds, showResults: quiz.showResults, preventPaste: quiz.preventPaste,
       questions, canEdit: !(await AppDataSource.getRepository(Session).existsBy({ quiz: { id } })),
+      archivedAt: quiz.archivedAt,
     } })
   } catch (err) {
     console.error(err)
@@ -223,8 +237,9 @@ router.put('/:id', async (req, res) => {
   const checked = checkQuizBody(req.body || {})
   if (typeof checked === 'string') throw new HttpError(400, checked)
   await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT id FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT id, "opensAt", "closesAt", "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
+    if (rows[0].archivedAt) throw new HttpError(409, 'Restore this assessment before editing its questions')
     if (await manager.getRepository(Session).existsBy({ quiz: { id } })) throw new HttpError(409, 'Quizzes can be edited until their first session opens')
     const questions = manager.getRepository(Question)
     await manager.getRepository(Quiz).update(id, quizFields(checked))
@@ -237,27 +252,127 @@ router.put('/:id', async (req, res) => {
   } })
 })
 
+// Metadata remains editable after sessions have started; question content is frozen to protect historical grading.
+router.patch('/:id', async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+  const body = req.body || {}
+  await AppDataSource.transaction(async (manager) => {
+    const rows = await manager.query('SELECT id, title, department, "classSection", "opensAt", "closesAt", "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    if (!rows.length) throw new HttpError(404, 'Quiz not found')
+    const current = rows[0]
+    if (current.archivedAt) throw new HttpError(409, 'Restore this assessment before editing it')
+    const updates = {}
+    if (Object.hasOwn(body, 'title')) {
+      const title = typeof body.title === 'string' ? body.title.trim() : ''
+      if (title.length < 3 || title.length > 200) throw new HttpError(400, 'Quiz title must be 3 to 200 characters')
+      updates.title = title
+    }
+    if (Object.hasOwn(body, 'department')) {
+      const value = String(body.department ?? '').trim()
+      if (value.length > 100) throw new HttpError(400, 'Department must be at most 100 characters')
+      updates.department = value || null
+    }
+    if (Object.hasOwn(body, 'classSection')) {
+      const value = String(body.classSection ?? '').trim()
+      if (value.length > 100) throw new HttpError(400, 'Class section must be at most 100 characters')
+      updates.classSection = value || null
+    }
+    if (Object.hasOwn(body, 'opensAt') || Object.hasOwn(body, 'closesAt')) {
+      const opensAt = Object.hasOwn(body, 'opensAt') ? (body.opensAt ? new Date(body.opensAt) : null) : current.opensAt
+      const closesAt = Object.hasOwn(body, 'closesAt') ? (body.closesAt ? new Date(body.closesAt) : null) : current.closesAt
+      if ((opensAt || closesAt) && (!opensAt || !closesAt || !Number.isFinite(new Date(opensAt).getTime()) || !Number.isFinite(new Date(closesAt).getTime()) || !(new Date(opensAt) < new Date(closesAt)))) {
+        throw new HttpError(400, 'Set a valid opening time and a later closing time')
+      }
+      const sameDate = (left, right) => left == null && right == null || left != null && right != null && new Date(left).getTime() === new Date(right).getTime()
+      const scheduleChanged = !sameDate(opensAt, current.opensAt) || !sameDate(closesAt, current.closesAt)
+      if (scheduleChanged) {
+        const active = await manager.getRepository(Session).existsBy({ quiz: { id }, status: 'open' })
+        if (active) throw new HttpError(409, 'Close the active join code before changing the schedule')
+        updates.opensAt = opensAt
+        updates.closesAt = closesAt
+      }
+    }
+    if (!Object.keys(updates).length) throw new HttpError(400, 'No editable assessment details were provided')
+    await manager.getRepository(Quiz).update(id, updates)
+  })
+  res.json({ updated: true })
+})
+
+router.post('/:id/duplicate', async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+  const copy = await AppDataSource.transaction(async (manager) => {
+    const original = await manager.getRepository(Quiz).findOne({
+      where: { id, teacher: { id: req.user.id } }, relations: { questions: true },
+    })
+    if (!original) throw new HttpError(404, 'Quiz not found')
+    const quiz = await manager.getRepository(Quiz).save({
+      title: (original.title + ' (Copy)').slice(0, 200),
+      department: original.department, classSection: original.classSection,
+      opensAt: null, closesAt: null, mode: original.mode, gradingMode: original.gradingMode,
+      antiCheat: original.antiCheat, secondsPerQuestion: original.secondsPerQuestion,
+      durationSeconds: original.durationSeconds, showResults: false,
+      preventPaste: original.preventPaste, archivedAt: null, teacher: { id: req.user.id },
+    })
+    const questions = [...original.questions].sort((a, b) => a.position - b.position).map((question) => ({
+      text: question.text, type: question.type, options: question.options,
+      correctIndex: question.correctIndex, marks: question.marks, seconds: question.seconds,
+      expectedAnswer: question.expectedAnswer, maxWords: question.maxWords,
+      position: question.position, quiz: { id: quiz.id },
+    }))
+    await manager.getRepository(Question).save(questions)
+    return { id: quiz.id, title: quiz.title }
+  })
+  res.status(201).json({ quiz: copy })
+})
+
+// Archive is reversible and never destroys student submissions.
 router.delete('/:id', async (req, res) => {
-  try {
-    const id = Number(req.params.id)
-    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid quiz id' })
-    const repo = AppDataSource.getRepository(Quiz)
-    const quiz = await repo.findOne({ where: { id, teacher: { id: req.user.id } } })
-    if (!quiz) return res.status(404).json({ error: 'Quiz not found' })
-    await repo.delete({ id })
-    res.json({ deleted: true })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Something went wrong' })
-  }
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+  await AppDataSource.transaction(async (manager) => {
+    const rows = await manager.query('SELECT id, mode, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    if (!rows.length) throw new HttpError(404, 'Quiz not found')
+    if (rows[0].archivedAt) return
+    if (rows[0].mode === 'live' && await manager.getRepository(Session).existsBy({ quiz: { id }, status: 'open' })) {
+      throw new HttpError(409, 'Finish the live session before archiving this assessment')
+    }
+    await manager.getRepository(Session).update({ quiz: { id }, status: 'open' }, { status: 'closed' })
+    await manager.getRepository(Quiz).update(id, { archivedAt: new Date() })
+  })
+  res.json({ archived: true })
+})
+
+router.patch('/:id/restore', async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+  const result = await AppDataSource.getRepository(Quiz).update({ id, teacher: { id: req.user.id } }, { archivedAt: null })
+  if (!result.affected) throw new HttpError(404, 'Quiz not found')
+  res.json({ restored: true })
+})
+
+router.delete('/:id/permanent', async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
+  await AppDataSource.transaction(async (manager) => {
+    const rows = await manager.query('SELECT id, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    if (!rows.length) throw new HttpError(404, 'Quiz not found')
+    if (!rows[0].archivedAt) throw new HttpError(409, 'Archive this assessment before permanent deletion')
+    const count = await manager.query('SELECT COUNT(a.id)::int AS count FROM sessions s JOIN attempts a ON a.session_id = s.id WHERE s.quiz_id = $1', [id])
+    if (Number(count[0].count) > 0) throw new HttpError(409, 'Delete its student submissions first, or keep the assessment archived')
+    await manager.getRepository(Quiz).delete(id)
+  })
+  res.json({ deleted: true })
 })
 
 router.post('/:id/session', async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id)) throw new HttpError(400, 'Invalid quiz id')
   const code = await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT mode FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT mode, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
+    if (rows[0].archivedAt) throw new HttpError(409, 'Restore this assessment before opening a session')
     const live = rows[0].mode === 'live'
     const previous = await manager.query('SELECT id FROM sessions WHERE quiz_id = $1 AND status = $2 FOR UPDATE', [id, 'open'])
     if (live && previous.length) throw new HttpError(409, 'Finish the current live session first')
@@ -313,7 +428,7 @@ sessionsRouter.get('/:code', async (req, res) => {
     const session = await AppDataSource.getRepository(Session).findOne({
       where: { code }, relations: { quiz: { questions: true } },
     })
-    if (!session || session.status !== 'open') return res.status(404).json({ error: 'Invalid join code' })
+    if (!session || session.status !== 'open' || session.quiz.archivedAt) return res.status(404).json({ error: 'Invalid join code' })
     if (session.quiz.mode === 'live' && session.livePhase === 'question') {
       return res.status(409).json({ error: 'This live quiz has already started' })
     }

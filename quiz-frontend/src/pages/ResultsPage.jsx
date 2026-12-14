@@ -36,6 +36,10 @@ function ResultsPage() {
   const [publishing, setPublishing] = useState(false)
   const [presenting, setPresenting] = useState(false)
   const [review, setReview] = useState(null)
+  const [editingAttempt, setEditingAttempt] = useState(null)
+  const [studentName, setStudentName] = useState('')
+  const [studentRoll, setStudentRoll] = useState('')
+  const [savingStudent, setSavingStudent] = useState(false)
   const reviewRequest = useRef(null)
 
   const load = useCallback(async () => {
@@ -70,6 +74,40 @@ function ResultsPage() {
       await load()
     } catch (failure) { setError(failure.message) }
     finally { setPublishing(false) }
+  }
+
+  function editStudent(attempt) {
+    setEditingAttempt(attempt.id)
+    setStudentName(attempt.name)
+    setStudentRoll(attempt.rollNumber || '')
+    setError('')
+  }
+
+  async function saveStudentDetails(event) {
+    event.preventDefault()
+    if (!editingAttempt) return
+    setSavingStudent(true); setError('')
+    try {
+      await api('/results/' + quizId + '/attempts/' + editingAttempt, {
+        method: 'PATCH', auth: true, body: { name: studentName, rollNumber: studentRoll },
+      })
+      setEditingAttempt(null)
+      setPublication('Student details updated.')
+      await load()
+    } catch (failure) { setError(failure.message) }
+    finally { setSavingStudent(false) }
+  }
+
+  async function deleteSubmission(attempt) {
+    if (!window.confirm('Permanently delete the submission from ' + attempt.name + '? Their answers, grade and history record for this attempt will be removed.')) return
+    setError('')
+    try {
+      await api('/results/' + quizId + '/attempts/' + attempt.id, { method: 'DELETE', auth: true })
+      if (review?.id === attempt.id) closeReview()
+      if (editingAttempt === attempt.id) setEditingAttempt(null)
+      setPublication('Submission deleted.')
+      await load()
+    } catch (failure) { setError(failure.message) }
   }
 
   function closeReview() {
@@ -174,7 +212,7 @@ function ResultsPage() {
         {attempts.length === 0 ? <div className="empty-questions"><strong>No submissions yet</strong><small>Student attempts will appear here.</small></div> : (
           <div className="table-wrap student-table-wrap">
             <table className="results-table student-results-table">
-              <thead><tr><th>#</th><th>Student</th><th>Score</th><th>Grade</th><th>Status</th><th>Time</th><th>Answers</th></tr></thead>
+              <thead><tr><th>#</th><th>Student</th><th>Score</th><th>Grade</th><th>Status</th><th>Time</th><th>Manage</th></tr></thead>
               <tbody>
                 {attempts.map((attempt, index) => {
                   const done = attempt.status === 'submitted'
@@ -186,7 +224,13 @@ function ResultsPage() {
                     <td data-label="Grade">{attempt.grading ? <span className={'grade-pill ' + gradePresentation(attempt.grading).className}>{attempt.grading.grade} · {attempt.grading.percent}%</span> : '—'}</td>
                     <td data-label="Status"><span className={'badge ' + status.replace(' ', '-').toLowerCase()}>{status}</span></td>
                     <td data-label="Time">{timeTaken(attempt)}</td>
-                    <td data-label="Answers">{done && <button className="small secondary" onClick={() => reviewStudent(attempt)}>Review</button>}</td>
+                    <td data-label="Manage"><div className="toolbar submission-actions">
+                      {done && <button className="small secondary" onClick={() => reviewStudent(attempt)}>Review</button>}
+                      {['submitted', 'cancelled'].includes(attempt.status) && <>
+                        <button className="small secondary" onClick={() => editStudent(attempt)}>Edit student</button>
+                        <button className="small remove" onClick={() => deleteSubmission(attempt)}>Delete</button>
+                      </>}
+                    </div></td>
                   </tr>
                 })}
               </tbody>
@@ -194,6 +238,16 @@ function ResultsPage() {
           </div>
         )}
       </section>
+
+      {editingAttempt && <section className="grade-status review-panel">
+        <h2>Edit student submission details</h2>
+        <form onSubmit={saveStudentDetails} className="student-record-editor">
+          <label>Student name<input maxLength={50} required value={studentName} onChange={event => setStudentName(event.target.value)} /></label>
+          <label>Roll number<input maxLength={40} value={studentRoll} onChange={event => setStudentRoll(event.target.value)} /></label>
+          <p className="hint">This updates the student identity attached to this submission. Answers and grading remain unchanged.</p>
+          <div className="toolbar"><button disabled={savingStudent}>{savingStudent ? 'Saving…' : 'Save student details'}</button><button type="button" className="secondary" onClick={() => setEditingAttempt(null)}>Cancel</button></div>
+        </form>
+      </section>}
 
       {review && <section className="grade-status review-panel">
         <div className="toolbar"><h2>{review.name} — submitted answers</h2><button className="small secondary" onClick={closeReview}>Close</button></div>

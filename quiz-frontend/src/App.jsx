@@ -12,6 +12,7 @@ import NotFound from './pages/NotFound'
 import TeacherShell from './pages/TeacherShell'
 import StudentHistory from './pages/StudentHistory'
 import TeacherInsights from './pages/TeacherInsights'
+import QuizSettings from './pages/QuizSettings'
 
 function TeacherWorkspace({ children, admin = false }) {
   return (
@@ -33,6 +34,7 @@ function App() {
       <Route path="/teacher/quiz/new" element={<TeacherWorkspace><QuizBuilder /></TeacherWorkspace>} />
       <Route path="/teacher/results/:quizId" element={<TeacherWorkspace><ResultsPage /></TeacherWorkspace>} />
       <Route path="/teacher/quiz/:quizId/edit" element={<TeacherWorkspace><QuizBuilder /></TeacherWorkspace>} />
+      <Route path="/teacher/quiz/:quizId/settings" element={<TeacherWorkspace><QuizSettings /></TeacherWorkspace>} />
       <Route path="/teacher/live/:code" element={<TeacherWorkspace><LiveHost /></TeacherWorkspace>} />
       <Route path="/admin" element={<TeacherWorkspace admin><AdminPage /></TeacherWorkspace>} />
       <Route path="*" element={<NotFound />} />
