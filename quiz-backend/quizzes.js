@@ -141,7 +141,7 @@ router.get('/', async (req, res) => {
          WHERE q.teacher_id = $1`,
         [req.user.id],
       ),
-      quizRepo.count({ where: { teacher: { id: req.user.id } } }),
+      quizRepo.count({ where: { teacher: { id: req.user.id }, archivedAt: IsNull() } }),
       quizRepo.count({ where: { teacher: { id: req.user.id }, mode: 'live' } }),
       AppDataSource.getRepository(Question).createQueryBuilder('question')
         .innerJoin('question.quiz', 'quiz')
@@ -173,7 +173,7 @@ router.get('/', async (req, res) => {
         archivedAt: q.archivedAt, attemptCount: attemptCountByQuiz.get(q.id) || 0,
       })),
       summary: {
-        totalAssessments: quizRepo.count({ where: { teacher: { id: req.user.id }, archivedAt: IsNull() } }),
+        totalAssessments,
         archivedAssessments,
         liveAssessments,
         activeJoinCodes: new Set(sessions.map((session) => session.quiz.id)).size,
@@ -258,7 +258,7 @@ router.patch('/:id', async (req, res) => {
   if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Invalid quiz id')
   const body = req.body || {}
   await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT id, title, department, class_section, opens_at, closes_at, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT id, title, department, "classSection", "opensAt", "closesAt", "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
     const current = rows[0]
     if (current.archivedAt) throw new HttpError(409, 'Restore this assessment before editing it')
@@ -354,7 +354,7 @@ router.delete('/:id/permanent', async (req, res) => {
   await AppDataSource.transaction(async (manager) => {
     const rows = await manager.query('SELECT id, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
-    if (!rows[0].archived_at) throw new HttpError(409, 'Archive this assessment before permanent deletion')
+    if (!rows[0].archivedAt) throw new HttpError(409, 'Archive this assessment before permanent deletion')
     const count = await manager.query('SELECT COUNT(a.id)::int AS count FROM sessions s JOIN attempts a ON a.session_id = s.id WHERE s.quiz_id = $1', [id])
     if (Number(count[0].count) > 0) throw new HttpError(409, 'Delete its student submissions first, or keep the assessment archived')
     await manager.getRepository(Quiz).delete(id)
@@ -366,9 +366,9 @@ router.post('/:id/session', async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id)) throw new HttpError(400, 'Invalid quiz id')
   const code = await AppDataSource.transaction(async (manager) => {
-    const rows = await manager.query('SELECT mode, archived_at FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
+    const rows = await manager.query('SELECT mode, "archivedAt" FROM quizzes WHERE id = $1 AND teacher_id = $2 FOR UPDATE', [id, req.user.id])
     if (!rows.length) throw new HttpError(404, 'Quiz not found')
-    if (rows[0].archived_at) throw new HttpError(409, 'Restore this assessment before opening a session')
+    if (rows[0].archivedAt) throw new HttpError(409, 'Restore this assessment before opening a session')
     const live = rows[0].mode === 'live'
     const previous = await manager.query('SELECT id FROM sessions WHERE quiz_id = $1 AND status = $2 FOR UPDATE', [id, 'open'])
     if (live && previous.length) throw new HttpError(409, 'Finish the current live session first')
