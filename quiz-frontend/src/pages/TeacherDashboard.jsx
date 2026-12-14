@@ -19,6 +19,7 @@ function TeacherDashboard() {
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [search, setSearch] = useState('')
+  const [archivedOnly, setArchivedOnly] = useState(false)
 
   const handleError = useCallback((failure) => {
     if (failure.status === 401) {
@@ -36,7 +37,10 @@ function TeacherDashboard() {
     }
 
     try {
-      const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
+      const params = new URLSearchParams()
+      if (search.trim()) params.set('search', search.trim())
+      if (archivedOnly) params.set('archived', 'true')
+      const query = params.toString() ? '?' + params.toString() : ''
       const data = await api('/quizzes' + query, { auth: true, signal })
       if (signal?.aborted) return
 
@@ -49,7 +53,7 @@ function TeacherDashboard() {
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
-  }, [handleError, search])
+  }, [handleError, search, archivedOnly])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -101,17 +105,36 @@ function TeacherDashboard() {
     }
   }
 
-  async function deleteQuiz(id) {
-    if (!window.confirm('Delete this assessment and all its attempts? This cannot be undone.')) return
-    setBusyId(id)
+  async function archiveQuiz(quiz) {
+    if (!window.confirm('Archive this assessment? It will disappear from active assessments, but all student submissions and grades will be preserved.')) return
+    setBusyId(quiz.id)
+    try { await api('/quizzes/' + quiz.id, { method: 'DELETE', auth: true }); await loadQuizzes() }
+    catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
+  }
+
+  async function restoreQuiz(quiz) {
+    setBusyId(quiz.id)
+    try { await api('/quizzes/' + quiz.id + '/restore', { method: 'PATCH', auth: true }); await loadQuizzes() }
+    catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
+  }
+
+  async function duplicateQuiz(quiz) {
+    setBusyId(quiz.id)
     try {
-      await api('/quizzes/' + id, { method: 'DELETE', auth: true })
-      await loadQuizzes()
-    } catch (failure) {
-      handleError(failure)
-    } finally {
-      setBusyId(null)
-    }
+      const { quiz: copy } = await api('/quizzes/' + quiz.id + '/duplicate', { method: 'POST', auth: true })
+      navigate('/teacher/quiz/' + copy.id + '/edit')
+    } catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
+  }
+
+  async function deletePermanently(quiz) {
+    if (!window.confirm('Permanently delete this archived assessment? This cannot be undone.')) return
+    setBusyId(quiz.id)
+    try { await api('/quizzes/' + quiz.id + '/permanent', { method: 'DELETE', auth: true }); await loadQuizzes() }
+    catch (failure) { handleError(failure) }
+    finally { setBusyId(null) }
   }
 
   const isSearching = Boolean(search.trim())
@@ -121,10 +144,13 @@ function TeacherDashboard() {
       <header className="dashboard-heading">
         <div>
           <span className="eyebrow">YOUR TEACHING SPACE</span>
-          <h1>Assessment overview</h1>
-          <p>Plan, publish and review classroom assessments from one place.</p>
+          <h1>{archivedOnly ? 'Archived assessments' : 'Assessment overview'}</h1>
+          <p>{archivedOnly ? 'Restore archived assessments or permanently remove unused ones.' : 'Plan, publish and review classroom assessments from one place.'}</p>
         </div>
-        <button type="button" onClick={() => navigate('/teacher/quiz/new')}>＋ Create assessment</button>
+        <div className="toolbar">
+          <button type="button" className="secondary" onClick={() => setArchivedOnly(value => !value)}>{archivedOnly ? 'View active assessments' : 'View archived (' + (summary.archivedAssessments || 0) + ')'}</button>
+          {!archivedOnly && <button type="button" onClick={() => navigate('/teacher/quiz/new')}>＋ Create assessment</button>}
+        </div>
       </header>
 
       <section className="quizora-dashboard-hero" aria-label="Quizora assessment studio">
@@ -173,11 +199,11 @@ function TeacherDashboard() {
       <section className="dashboard-list-section" aria-labelledby="assessment-list-title">
         <div className="question-list-head">
           <div>
-            <h2 id="assessment-list-title">Your assessments</h2>
-            <p>Manage existing quizzes or open a new classroom session.</p>
+            <h2 id="assessment-list-title">{archivedOnly ? 'Archived assessments' : 'Your assessments'}</h2>
+            <p>{archivedOnly ? 'Archived records remain available for review and restoration.' : 'Manage existing quizzes, duplicate a template or open a classroom session.'}</p>
           </div>
           <span aria-live="polite">
-            {isSearching ? `${quizzes.length} matching` : `${summary.totalAssessments} total`}
+            {isSearching ? `${quizzes.length} matching` : archivedOnly ? `${quizzes.length} archived` : `${summary.totalAssessments} total`}
           </span>
         </div>
 
@@ -254,14 +280,14 @@ function TeacherDashboard() {
               <div className="question-list-tags">
                 <span>{quiz.mode === 'live' ? 'LIVE CLASS' : 'SELF-PACED EXAM'}</span>
                 <span>{quiz.gradingMode === 'evaluation' ? 'TEACHER GRADED' : 'AUTO GRADING'}</span>
-                <span className={quiz.joinCode ? 'assessment-state open' : 'assessment-state'}>
-                  {quiz.joinCode ? 'JOIN CODE OPEN' : 'DRAFT'}
+                <span className={quiz.archivedAt ? 'assessment-state' : quiz.joinCode ? 'assessment-state open' : 'assessment-state'}>
+                  {quiz.archivedAt ? 'ARCHIVED' : quiz.joinCode ? 'JOIN CODE OPEN' : 'DRAFT'}
                 </span>
               </div>
               <strong>{quiz.title}</strong>
               <QuizClassDetails quiz={quiz} />
               <small>
-                {quiz.questionCount} questions · {quiz.totalMarks ?? quiz.questionCount} marks ·{' '}
+                {quiz.questionCount} questions · {quiz.totalMarks ?? quiz.questionCount} marks · {quiz.attemptCount || 0} submissions ·{' '}
                 {quiz.durationSeconds ? Math.ceil(quiz.durationSeconds / 60) + ' min' : 'Flexible duration'}
               </small>
               {quiz.opensAt && quiz.closesAt && (
@@ -274,23 +300,18 @@ function TeacherDashboard() {
               )}
             </div>
             <div className="q-actions dashboard-quiz-actions">
-              <button className="small" type="button" disabled={busyId === quiz.id} onClick={() => startSession(quiz)}>
-                {busyId === quiz.id
-                  ? 'Please wait…'
-                  : quiz.mode === 'live'
-                    ? (quiz.joinCode ? 'Open live room' : 'Start live room')
-                    : (quiz.joinCode ? 'New join code' : 'Open join code')}
-              </button>
-              {quiz.mode === 'exam' && quiz.joinCode && (
-                <button className="small secondary" type="button" disabled={busyId === quiz.id} onClick={() => closeSession(quiz)}>
-                  Close join code
+              {!quiz.archivedAt && <>
+                <button className="small" type="button" disabled={busyId === quiz.id} onClick={() => startSession(quiz)}>
+                  {busyId === quiz.id ? 'Please wait…' : quiz.mode === 'live' ? (quiz.joinCode ? 'Open live room' : 'Start live room') : (quiz.joinCode ? 'New join code' : 'Open join code')}
                 </button>
-              )}
-              <button className="small secondary" type="button" onClick={() => navigate('/teacher/results/' + quiz.id)}>Results</button>
-              {quiz.canEdit && (
-                <button className="small secondary" type="button" onClick={() => navigate('/teacher/quiz/' + quiz.id + '/edit')}>Edit</button>
-              )}
-              <button className="small remove" type="button" disabled={busyId === quiz.id} onClick={() => deleteQuiz(quiz.id)}>Delete</button>
+                {quiz.mode === 'exam' && quiz.joinCode && <button className="small secondary" type="button" disabled={busyId === quiz.id} onClick={() => closeSession(quiz)}>Close join code</button>}
+              </>}
+              <button className="small secondary" type="button" onClick={() => navigate('/teacher/results/' + quiz.id)}>Submissions / results</button>
+              <button className="small secondary" type="button" onClick={() => navigate(quiz.canEdit ? '/teacher/quiz/' + quiz.id + '/edit' : '/teacher/quiz/' + quiz.id + '/settings')}>Edit</button>
+              <button className="small secondary" type="button" disabled={busyId === quiz.id} onClick={() => duplicateQuiz(quiz)}>Duplicate</button>
+              {quiz.archivedAt
+                ? <><button className="small" type="button" disabled={busyId === quiz.id} onClick={() => restoreQuiz(quiz)}>Restore</button>{quiz.attemptCount === 0 && <button className="small remove" type="button" disabled={busyId === quiz.id} onClick={() => deletePermanently(quiz)}>Delete permanently</button>}</>
+                : <button className="small remove" type="button" disabled={busyId === quiz.id} onClick={() => archiveQuiz(quiz)}>Archive</button>}
             </div>
           </article>
         ))}
