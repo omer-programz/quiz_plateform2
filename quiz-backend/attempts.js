@@ -1,5 +1,7 @@
 import { Router } from 'express'
 import jwt from 'jsonwebtoken'
+import { createHash } from 'node:crypto'
+import { reviewAnswers } from './grading.js'
 import { AppDataSource } from './data-source.js'
 import { Attempt } from './entities.js'
 import {
@@ -16,6 +18,50 @@ const ANTI_CHEAT_REASONS = new Set([
 
 export const attemptsRouter = Router()
 
+function historyHash(value) {
+  const code = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (!/^[a-f0-9]{32}$/.test(code)) throw new HttpError(400, 'Enter your 32-character private results code')
+  return createHash('sha256').update(code).digest('hex')
+}
+
+// A classroom code or roll number is not an authentication credential.
+attemptsRouter.post('/history', async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  const hash = historyHash(req.body?.historyCode)
+  const rollNumber = String(req.body?.rollNumber ?? '').trim().toUpperCase()
+  if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(rollNumber)) throw new HttpError(400, 'Enter a valid roll number')
+  const code = String(req.body?.code ?? '').trim()
+  if (code && !/^\d{6}$/.test(code)) throw new HttpError(400, 'Quiz code must be 6 digits')
+  const attempts = await AppDataSource.transaction(async (manager) => {
+    const records = await manager.getRepository(Attempt).find({
+      where: { historyCodeHash: hash, rollNumber, ...(code ? { session: { code } } : {}) },
+      relations: { session: { quiz: { questions: true } } },
+      order: { startedAt: 'DESC', id: 'DESC' },
+    })
+    const results = []
+    for (let attempt of records) {
+      if (attempt.status === 'in-progress' && attempt.session.quiz.mode === 'exam' &&
+          Date.now() >= attempt.endsAt.getTime() + 3000) {
+        attempt = await lockAttempt(manager, attempt.id)
+        if (!attempt) continue
+        await finalizeExpiredExam(manager, attempt)
+      }
+      const result = resultView(attempt)
+      // History never reveals an answer key or per-question correctness while other students may be taking the quiz.
+      delete result.review
+      if (attempt.status === 'submitted' && !result.resultsHidden && result.grading) {
+        result.review = reviewAnswers(attempt, attempt.session.quiz).map((answer) => ({
+          ...answer, correctIndex: null, marksAwarded: null, feedback: '',
+          status: answer.status === 'unanswered' ? 'unanswered' : 'selected',
+        }))
+      }
+      results.push({ ...result, id: attempt.id, code: attempt.session.code, startedAt: attempt.startedAt, submittedAt: attempt.submittedAt })
+    }
+    return results
+  })
+  res.json({ attempts })
+})
+
 attemptsRouter.post('/start', async (req, res) => {
   const code = String(req.body?.code || '')
   const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ')
@@ -24,6 +70,7 @@ attemptsRouter.post('/start', async (req, res) => {
   if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(rollNumber)) throw new HttpError(400, 'Enter a valid roll number')
   if (!NAME_RULE.test(name)) throw new HttpError(400, 'Name must be 3 to 50 letters')
 
+  const historyCodeHash = req.body?.historyCode == null ? null : historyHash(req.body.historyCode)
   const attempt = await AppDataSource.transaction(async (manager) => {
     const session = await lockSession(manager, code)
     if (!session || session.status !== 'open') throw new HttpError(404, 'Invalid join code')
@@ -54,7 +101,7 @@ attemptsRouter.post('/start', async (req, res) => {
       ? new Date(Math.min(now + firstQuestion.seconds * 1000, endsAt.getTime()))
       : null
     return manager.getRepository(Attempt).save({
-      studentName: name, rollNumber, order, answers: {}, grades: {},
+      studentName: name, rollNumber, historyCodeHash, order, answers: {}, grades: {},
       currentQuestionPosition: 0, questionEndsAt,
       status: isLive ? 'waiting' : 'in-progress',
       total: totalMarks, startedAt: new Date(now), endsAt, session,
@@ -85,6 +132,17 @@ async function withAttempt(id, action) {
     return action(manager, attempt)
   })
 }
+
+attemptsRouter.post('/history/link', async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  const hash = historyHash(req.body?.historyCode)
+  await withAttempt(req.attemptId, async (manager, attempt) => {
+    if (attempt.historyCodeHash && attempt.historyCodeHash !== hash) throw new HttpError(409, 'This attempt already has a private results code')
+    if (!attempt.rollNumber) throw new HttpError(409, 'This older attempt has no roll number')
+    await manager.getRepository(Attempt).update(attempt.id, { historyCodeHash: hash })
+  })
+  res.json({ linked: true })
+})
 
 attemptsRouter.get('/me', async (req, res) => {
   const data = await withAttempt(req.attemptId, (manager, attempt) => attemptView(attempt))

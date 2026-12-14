@@ -83,6 +83,7 @@ export const Attempt = new EntitySchema({
     id: { type: 'int', primary: true, generated: 'increment' },
     studentName: { type: 'varchar', length: 50 },
     rollNumber: { type: 'varchar', length: 40, nullable: true },
+    historyCodeHash: { type: 'varchar', length: 64, nullable: true },
     order: { type: 'jsonb' },
     answers: { type: 'jsonb', default: () => "'{}'" },
     grades: { type: 'jsonb', default: () => "'{}'" },
@@ -97,6 +98,7 @@ export const Attempt = new EntitySchema({
     submittedAt: { type: 'timestamptz', nullable: true },
     gradePublishedAt: { type: 'timestamptz', nullable: true },
   },
+  indices: [{ columns: ['historyCodeHash', 'rollNumber'] }],
   relations: {
     session: { type: 'many-to-one', target: 'Session', inverseSide: 'attempts', joinColumn: { name: 'session_id' }, onDelete: 'CASCADE' },
   },

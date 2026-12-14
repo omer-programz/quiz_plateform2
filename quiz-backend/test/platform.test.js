@@ -362,3 +362,35 @@ test('scheduled quiz enforces its window and roll number across sessions', async
   const next = await api.post(`/api/quizzes/${open.quizId}/session`).auth(teacher.token, { type: 'bearer' }).expect(201)
   await startStudent(next.body.code, 'Other Student', 'CS-024').expect(409)
 })
+
+
+test('private student history and teacher publication work across closed quizzes', async () => {
+  const historyCode = randomUUID().replaceAll('-', '')
+  const rollNumber = 'HISTORY-01'
+  const first = await createQuiz('exam', false, { showResults: false })
+  const second = await createQuiz('exam', false, { showResults: false })
+  const auth = { type: 'bearer' }
+  for (const quiz of [first, second]) {
+    const { body: student } = await api.post('/api/attempts/start')
+      .send({ code: quiz.code, name: 'History Student', rollNumber, historyCode }).expect(201)
+    await api.post('/api/attempts/submit').auth(student.attemptToken, auth).send({ reason: 'Submitted by student' }).expect(200)
+    await api.post('/api/quizzes/' + quiz.quizId + '/session/close').auth(teacher.token, auth).expect(200)
+  }
+  const lookup = (body = {}) => api.post('/api/attempts/history').send({ rollNumber, historyCode, ...body })
+  const { body: hidden } = await lookup().expect(200)
+  assert.equal(hidden.attempts.length, 2)
+  assert.ok(hidden.attempts.every(a => a.resultsHidden && a.score === null && !a.review))
+  const { body: wrong } = await lookup({ historyCode: randomUUID().replaceAll('-', '') }).expect(200)
+  assert.equal(wrong.attempts.length, 0)
+  const { body: other } = await lookup({ rollNumber: 'OTHER-01' }).expect(200)
+  assert.equal(other.attempts.length, 0)
+  await api.put('/api/results/' + first.quizId + '/visibility').auth(otherTeacher.token, auth).send({ showResults: true }).expect(404)
+  await api.put('/api/results/' + first.quizId + '/visibility').auth(teacher.token, auth).send({ showResults: true }).expect(200)
+  const { body: published } = await lookup({ code: first.code }).expect(200)
+  assert.equal(published.attempts.length, 1)
+  assert.equal(published.attempts[0].score, 0)
+  assert.ok(published.attempts[0].review.every(a => a.correctIndex === null))
+  await api.put('/api/results/' + first.quizId + '/visibility').auth(teacher.token, auth).send({ showResults: false }).expect(200)
+  const { body: again } = await lookup({ code: first.code }).expect(200)
+  assert.equal(again.attempts[0].score, null)
+})

@@ -55,7 +55,7 @@ export function resultView(attempt) {
     status: attempt.status, reason: attempt.reason,
     score: showResults ? (grading?.correct ?? null) : null,
     grading, total: attempt.total, quizTitle: quiz.title,
-    showResults, resultsHidden: !showResults,
+    showResults, resultsHidden: !showResults, historyLinked: Boolean(attempt.historyCodeHash),
     ...quizClassDetails(quiz),
     ...(showResults && attempt.gradePublishedAt ? { review: reviewAnswers(attempt, quiz) } : {}),
   }
