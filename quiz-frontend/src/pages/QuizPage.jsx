@@ -268,7 +268,14 @@ function QuizPage() {
           {info.preventPaste && <li>Paste is disabled in written-answer fields.</li>}
           {info.antiCheat ? <li>Fullscreen and focus checks are enabled where your browser supports them.</li> : <li>Focus protection is disabled for this quiz.</li>}
         </ul>
-        {historyCode && <details className="history-optional"><summary>Save your private results code</summary><p>Keep this code somewhere private. Use it with your roll number to access past results.</p><code className="history-code">{historyCode}</code></details>}
+        {historyCode && (
+          <section className="history-optional history-code-panel" aria-labelledby="private-results-code-title">
+            <strong id="private-results-code-title">Your private results code</strong>
+            <p>Quizora generated this code automatically. Save it before starting your assessment.</p>
+            <code className="history-code">{historyCode}</code>
+            <small>Use this code together with your roll number on My Results to view this and your future submissions.</small>
+          </section>
+        )}
         {message && <p className="error">{message}</p>}
         <button onClick={handleStart} disabled={busy || beforeOpening || afterClosing}>
           {beforeOpening ? 'Opens soon' : afterClosing ? 'Quiz closed' : busy ? 'Preparing your quiz…' : info.mode === 'live' ? 'Enter waiting room' : 'Start assessment'}
@@ -325,7 +332,7 @@ function QuizPage() {
       <div className="quiz-nav student-quiz-nav">
         <button className="secondary" disabled={current === 0 || quiz.timedQuestions} onClick={() => setCurrent((position) => Math.max(0, position - 1))}>Previous</button>
         {isLast ? <button disabled={busy || savingAnswer} onClick={() => submitQuiz('Submitted by student')}>{busy ? 'Submitting…' : 'Submit assessment'}</button>
-          : <button disabled={busy || savingAnswer} onClick={() => advanceQuestion(false)}>{quiz.timedQuestions ? 'Save & next question' : 'Next question'}</button>}
+          : <button disabled={busy || savingAnswer} onClick={() => advanceQuestion(false)}>Submit Answer & Next</button>}
       </div>
     </main>
   )
