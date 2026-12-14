@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useLocation, Navigate, Link } from 'react-router-dom'
 import { api } from '../api'
 import { fullscreenSupported, leaveFullscreen, useAntiCheat } from '../hooks/useAntiCheat'
-import LiveAttempt from './LiveAttempt'
-import AttemptResult from './AttemptResult'
+const LiveAttempt = lazy(() => import('./LiveAttempt'))
+const AttemptResult = lazy(() => import('./AttemptResult'))
 import QuizClassDetails from './QuizClassDetails'
 import QuizoraObject from './QuizoraObject'
 
@@ -245,8 +245,8 @@ function QuizPage() {
 
   if (phase === 'loading') return <div className="join-card"><h1>Loading assessment…</h1></div>
   if (phase === 'error') return <div className="join-card"><h1>Assessment unavailable</h1><p className="error">{message}</p><Link className="link" to="/">Go to home</Link><Link className="link" to="/student/results">View my results</Link></div>
-  if (phase === 'result') return <AttemptResult key={code} result={result} token={sessionStorage.getItem(storageKey)} />
-  if (phase === 'live') return <LiveAttempt code={code} token={live.attemptToken} initialState={live} />
+  if (phase === 'result') return <Suspense fallback={<div className="join-card" role="status">Loading your result…</div>}><AttemptResult key={code} result={result} token={sessionStorage.getItem(storageKey)} /></Suspense>
+  if (phase === 'live') return <Suspense fallback={<div className="join-card" role="status">Connecting to live quiz…</div>}><LiveAttempt code={code} token={live.attemptToken} initialState={live} /></Suspense>
 
   if (phase === 'lobby') {
     if (!name || !rollNumber) return <Navigate to="/" />
