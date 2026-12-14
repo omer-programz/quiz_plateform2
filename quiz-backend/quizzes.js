@@ -284,10 +284,14 @@ router.patch('/:id', async (req, res) => {
       if ((opensAt || closesAt) && (!opensAt || !closesAt || !Number.isFinite(new Date(opensAt).getTime()) || !Number.isFinite(new Date(closesAt).getTime()) || !(new Date(opensAt) < new Date(closesAt)))) {
         throw new HttpError(400, 'Set a valid opening time and a later closing time')
       }
-      const active = await manager.getRepository(Session).existsBy({ quiz: { id }, status: 'open' })
-      if (active) throw new HttpError(409, 'Close the active join code before changing the schedule')
-      updates.opensAt = opensAt
-      updates.closesAt = closesAt
+      const sameDate = (left, right) => left == null && right == null || left != null && right != null && new Date(left).getTime() === new Date(right).getTime()
+      const scheduleChanged = !sameDate(opensAt, current.opensAt) || !sameDate(closesAt, current.closesAt)
+      if (scheduleChanged) {
+        const active = await manager.getRepository(Session).existsBy({ quiz: { id }, status: 'open' })
+        if (active) throw new HttpError(409, 'Close the active join code before changing the schedule')
+        updates.opensAt = opensAt
+        updates.closesAt = closesAt
+      }
     }
     if (!Object.keys(updates).length) throw new HttpError(400, 'No editable assessment details were provided')
     await manager.getRepository(Quiz).update(id, updates)
