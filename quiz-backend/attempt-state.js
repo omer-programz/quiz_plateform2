@@ -1,7 +1,7 @@
 import { quizClassDetails } from './quiz-schedule.js'
 import jwt from 'jsonwebtoken'
 import { Attempt, Session } from './entities.js'
-import { gradeSummary, reviewAnswers, scoreAttempt } from './grading.js'
+import { gradeSummary, reviewAnswers, scoreAttempt, hasAnswer } from './grading.js'
 
 export const EXAM_GRACE_MS = 3000
 
@@ -64,9 +64,18 @@ export function resultView(attempt) {
 export async function finalize(manager, attempt, reason, submittedAt = new Date()) {
   if (attempt.status === 'submitted') return
   const quiz = attempt.session.quiz
-  const score = quiz.gradingMode === 'evaluation' ? 0 : scoreAttempt(attempt, quiz)
-  Object.assign(attempt, { status: 'submitted', reason, score, submittedAt })
-  await manager.getRepository(Attempt).update(attempt.id, { status: 'submitted', reason, score, submittedAt })
+  const grades = { ...(attempt.grades || {}) }
+  for (const question of quiz.questions) {
+    if ((question.type || 'mcq') !== 'mcq' && !hasAnswer(attempt.answers?.[question.id])) {
+      grades[String(question.id)] = {
+        marksAwarded: 0,
+        feedback: 'No response submitted. 0 marks awarded.',
+      }
+    }
+  }
+  const score = quiz.gradingMode === 'evaluation' ? 0 : scoreAttempt({ ...attempt, grades }, quiz)
+  Object.assign(attempt, { status: 'submitted', reason, score, grades, submittedAt })
+  await manager.getRepository(Attempt).update(attempt.id, { status: 'submitted', reason, score, grades, submittedAt })
 }
 
 export async function finalizeExpiredExam(manager, attempt) {
