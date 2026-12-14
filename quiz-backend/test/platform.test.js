@@ -394,3 +394,90 @@ test('private student history and teacher publication work across closed quizzes
   const { body: again } = await lookup({ code: first.code }).expect(200)
   assert.equal(again.attempts[0].score, null)
 })
+
+
+test('teachers can archive, restore, duplicate and safely edit historical assessments', async () => {
+  const auth = { type: 'bearer' }
+  const original = await createQuiz('exam', false)
+  const student = await startStudent(original.code, 'Archive History Student', 'ARCH-01').expect(201)
+  await api.post('/api/attempts/submit').auth(student.body.attemptToken, auth)
+    .send({ reason: 'Submitted by student' }).expect(200)
+
+  await api.patch('/api/quizzes/' + original.quizId).auth(otherTeacher.token, auth)
+    .send({ title: 'Unauthorized rename' }).expect(404)
+  await api.patch('/api/quizzes/' + original.quizId).auth(teacher.token, auth)
+    .send({ title: 'Historical semester test', department: 'Computing', classSection: 'Section B', opensAt: null, closesAt: null })
+    .expect(200)
+  const { body: updated } = await api.get('/api/quizzes/' + original.quizId).auth(teacher.token, auth).expect(200)
+  assert.equal(updated.quiz.title, 'Historical semester test')
+  assert.equal(updated.quiz.canEdit, false)
+
+  const { body: duplicate } = await api.post('/api/quizzes/' + original.quizId + '/duplicate')
+    .auth(teacher.token, auth).expect(201)
+  const { body: copy } = await api.get('/api/quizzes/' + duplicate.quiz.id).auth(teacher.token, auth).expect(200)
+  assert.equal(copy.quiz.title, 'Historical semester test (Copy)')
+  assert.equal(copy.quiz.canEdit, true)
+  assert.equal(copy.quiz.questions.length, questions.length)
+
+  await api.delete('/api/quizzes/' + original.quizId).auth(otherTeacher.token, auth).expect(404)
+  await api.delete('/api/quizzes/' + original.quizId).auth(teacher.token, auth).expect(200)
+  const { body: activeList } = await api.get('/api/quizzes').auth(teacher.token, auth).expect(200)
+  assert.ok(!activeList.quizzes.some(q => q.id === original.quizId))
+  const { body: archivedList } = await api.get('/api/quizzes?archived=true').auth(teacher.token, auth).expect(200)
+  const archived = archivedList.quizzes.find(q => q.id === original.quizId)
+  assert.ok(archived?.archivedAt)
+  assert.equal(archived.attemptCount, 1)
+  await api.post('/api/quizzes/' + original.quizId + '/session').auth(teacher.token, auth).expect(409)
+  await api.get('/api/sessions/' + original.code).expect(404)
+
+  await api.patch('/api/quizzes/' + original.quizId + '/restore').auth(teacher.token, auth).expect(200)
+  const { body: restored } = await api.get('/api/quizzes').auth(teacher.token, auth).expect(200)
+  assert.ok(restored.quizzes.some(q => q.id === original.quizId))
+  await api.post('/api/quizzes/' + original.quizId + '/session').auth(teacher.token, auth).expect(201)
+
+  await api.delete('/api/quizzes/' + duplicate.quiz.id).auth(teacher.token, auth).expect(200)
+  await api.delete('/api/quizzes/' + duplicate.quiz.id + '/permanent').auth(teacher.token, auth).expect(200)
+  await api.get('/api/quizzes/' + duplicate.quiz.id).auth(teacher.token, auth).expect(404)
+  await api.delete('/api/quizzes/' + original.quizId + '/permanent').auth(teacher.token, auth).expect(409)
+})
+
+test('teachers can update and delete completed student submissions without touching other teachers records', async () => {
+  const auth = { type: 'bearer' }
+  const historyCode = randomUUID().replaceAll('-', '')
+  const quiz = await createQuiz('exam', false, { showResults: true })
+  const student = await api.post('/api/attempts/start').send({
+    code: quiz.code, name: 'Original Name', rollNumber: 'OLD-01', historyCode,
+  }).expect(201)
+  await api.post('/api/attempts/submit').auth(student.body.attemptToken, auth)
+    .send({ reason: 'Submitted by student' }).expect(200)
+  const history = (rollNumber) => api.post('/api/attempts/history').send({ rollNumber, historyCode })
+  assert.equal((await history('OLD-01').expect(200)).body.attempts.length, 1)
+
+  const path = '/api/results/' + quiz.quizId + '/attempts/' + student.body.attemptToken
+  const resultsPath = '/api/results/' + quiz.quizId
+  const result = await api.get(resultsPath).auth(teacher.token, auth).expect(200)
+  const attemptId = result.body.attempts[0].id
+  const attemptPath = resultsPath + '/attempts/' + attemptId
+
+  await api.patch(attemptPath).auth(otherTeacher.token, auth)
+    .send({ name: 'Not allowed', rollNumber: 'NO-01' }).expect(404)
+  await api.patch(attemptPath).auth(teacher.token, auth)
+    .send({ name: 'Corrected Name', rollNumber: 'NEW-01' }).expect(200)
+  const { body: changed } = await api.get(resultsPath).auth(teacher.token, auth).expect(200)
+  assert.equal(changed.attempts[0].name, 'Corrected Name')
+  assert.equal(changed.attempts[0].rollNumber, 'NEW-01')
+  assert.equal((await history('OLD-01').expect(200)).body.attempts.length, 0)
+  assert.equal((await history('NEW-01').expect(200)).body.attempts.length, 1)
+
+  await api.delete(attemptPath).auth(otherTeacher.token, auth).expect(404)
+  await api.delete(attemptPath).auth(teacher.token, auth).expect(200)
+  const { body: removed } = await api.get(resultsPath).auth(teacher.token, auth).expect(200)
+  assert.equal(removed.attempts.length, 0)
+  assert.equal((await history('NEW-01').expect(200)).body.attempts.length, 0)
+
+  const active = await startStudent(quiz.code, 'Active Student', 'ACTIVE-01').expect(201)
+  const activeResults = await api.get(resultsPath).auth(teacher.token, auth).expect(200)
+  await api.delete(resultsPath + '/attempts/' + activeResults.body.attempts[0].id)
+    .auth(teacher.token, auth).expect(409)
+  assert.ok(active.body.attemptToken)
+})
